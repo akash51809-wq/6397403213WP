@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         iHacker Cookie Auto-Sync Helper
 // @namespace    https://services.easyrechargesolution.com/
-// @version      1.2
+// @version      1.3
 // @description  Automatically syncs active iHacker verified session cookie to WhatsApp Automation Server
 // @author       WhatsApp Automation
 // @match        *://*.ihacker.in/*
@@ -13,6 +13,7 @@
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @connect      *
+// @connect      services.easyrechargesolution.com
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -23,7 +24,7 @@
     const SERVER_URL = 'https://services.easyrechargesolution.com'; // Production Server URL
     const SYNC_KEY = 'ers_sync_secret_8899'; // Default sync key
 
-    function getCookieViaDocument(name) {
+    function getCookieFromDoc(name) {
         const v = document.cookie.match('(^|;) ?' + name + '=([^;]*)(;|$)');
         if (v && v[2]) return v[2];
         const cookies = document.cookie.split(';');
@@ -34,9 +35,24 @@
         return null;
     }
 
+    function showNotification(text, bg) {
+        let el = document.getElementById('ihk-userscript-badge');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'ihk-userscript-badge';
+            el.style.cssText = 'position:fixed;bottom:25px;right:20px;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:bold;z-index:2147483647;box-shadow:0 6px 16px rgba(0,0,0,0.5);color:#fff;border:2px solid #fff;text-align:center;pointer-events:none;';
+            (document.body || document.documentElement).appendChild(el);
+        }
+        if (bg) el.style.background = bg;
+        el.textContent = text;
+    }
+
+    let lastSyncedCookie = null;
+
     function syncCookieToServer(cookieVal) {
         if (!cookieVal) return;
         console.log('[iHacker Sync] Pushing cookie to server:', cookieVal);
+        showNotification('Syncing to Server: ' + cookieVal.slice(0, 8) + '...', '#d97706');
 
         GM_xmlhttpRequest({
             method: 'POST',
@@ -59,48 +75,58 @@
         });
     }
 
-    function showNotification(text, bg) {
-        let el = document.getElementById('ihk-userscript-badge');
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'ihk-userscript-badge';
-            el.style.cssText = 'position:fixed;bottom:25px;right:20px;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:bold;z-index:2147483647;box-shadow:0 6px 16px rgba(0,0,0,0.5);color:#fff;border:2px solid #fff;text-align:center;pointer-events:none;';
-            (document.body || document.documentElement).appendChild(el);
-        }
-        if (bg) el.style.background = bg;
-        el.textContent = text;
-    }
-
-    let lastSyncedCookie = null;
-
     function checkAndSync() {
-        // 1. Try GM_cookie (bypasses HttpOnly restrictions)
+        // 1. Try via GM_cookie (can read HttpOnly cookies)
         if (typeof GM_cookie !== 'undefined' && typeof GM_cookie.list === 'function') {
             try {
-                GM_cookie.list({ name: 'IHKPHONE' }, function(cookies, error) {
-                    if (!error && cookies && cookies.length > 0 && cookies[0].value) {
-                        const val = cookies[0].value;
-                        if (val && val !== lastSyncedCookie) {
-                            lastSyncedCookie = val;
-                            showNotification('Found Active Session... Syncing', '#d97706');
-                            syncCookieToServer(val);
-                            return;
+                GM_cookie.list({}, function(cookies, error) {
+                    if (!error && Array.isArray(cookies) && cookies.length > 0) {
+                        for (let c of cookies) {
+                            if (c.name === 'IHKPHONE' || (c.name && c.name.toLowerCase().includes('phone'))) {
+                                if (c.value && c.value !== lastSyncedCookie) {
+                                    lastSyncedCookie = c.value;
+                                    syncCookieToServer(c.value);
+                                    return;
+                                }
+                            }
+                        }
+                        // Search by 32-char hex session token
+                        for (let c of cookies) {
+                            if (c.value && /^[a-f0-9]{32}$/i.test(c.value)) {
+                                if (c.value !== lastSyncedCookie) {
+                                    lastSyncedCookie = c.value;
+                                    syncCookieToServer(c.value);
+                                    return;
+                                }
+                            }
                         }
                     }
+                    fallbackDocCookie();
                 });
-            } catch (e) {}
+                return;
+            } catch (e) {
+                console.error('GM_cookie error:', e);
+            }
         }
+        fallbackDocCookie();
+    }
 
-        // 2. Try document.cookie
-        const docCookie = getCookieViaDocument('IHKPHONE');
+    function fallbackDocCookie() {
+        const docCookie = getCookieFromDoc('IHKPHONE');
         if (docCookie && docCookie !== lastSyncedCookie) {
             lastSyncedCookie = docCookie;
-            showNotification('Found Active Session... Syncing', '#d97706');
             syncCookieToServer(docCookie);
+        } else if (!lastSyncedCookie) {
+            // Also inspect raw document.cookie for any 32-char MD5
+            const m = document.cookie.match(/([a-f0-9]{32})/i);
+            if (m && m[1] && m[1] !== lastSyncedCookie) {
+                lastSyncedCookie = m[1];
+                syncCookieToServer(m[1]);
+            }
         }
     }
 
-    // Hook fetch to detect instant verification response
+    // Hook fetch to detect instant verification/lookup response
     if (typeof window.fetch === 'function') {
         const rawFetch = window.fetch;
         window.fetch = async function(...args) {
@@ -111,11 +137,11 @@
         };
     }
 
-    // Immediate check & active badge
-    showNotification('Auto-Sync Active (Server Connected)', '#0284c7');
+    // Initial Badge & Scan
+    showNotification('Auto-Sync Active (Connected)', '#0284c7');
     checkAndSync();
 
-    // Watch every 2 seconds for fresh verified cookie
+    // Check continuously every 2 seconds
     setInterval(checkAndSync, 2000);
 
     // Auto-refresh tab every 12 minutes to keep Turnstile session permanently warm
