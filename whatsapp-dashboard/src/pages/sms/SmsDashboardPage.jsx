@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import ServiceDemoBanner from '../../components/common/ServiceDemoBanner'
 
 export default function SmsDashboardPage() {
   const { notify } = useAuth()
@@ -46,6 +47,9 @@ export default function SmsDashboardPage() {
 
   return (
     <div className="content">
+      {/* SMS Gateway 1-Time Demo Banner */}
+      <ServiceDemoBanner service="sms" />
+
       {/* Hero Header */}
       <div className="hero">
         <div>

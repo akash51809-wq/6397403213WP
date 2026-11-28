@@ -170,6 +170,7 @@ async function initTables(pool) {
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS "planApiExpiresAt" TIMESTAMPTZ;`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS "gstPlan" VARCHAR(100) DEFAULT '';`,
     `ALTER TABLE users ADD COLUMN IF NOT EXISTS "gstPlanExpiresAt" TIMESTAMPTZ;`,
+    `ALTER TABLE users ADD COLUMN IF NOT EXISTS "usedDemos" JSONB DEFAULT '[]'::jsonb;`,
     `CREATE INDEX IF NOT EXISTS idx_users_username ON users("username");`,
     `CREATE INDEX IF NOT EXISTS idx_users_email ON users("email");`,
     `CREATE INDEX IF NOT EXISTS idx_users_mobile ON users("mobile");`,
@@ -1300,16 +1301,17 @@ const User = createModel('users', 'userId', {
   smsPlan: '',
   planApiPlan: '',
   gstPlan: '',
+  usedDemos: [],
   status: 'active',
   apiTokenHash: null,
   apiTokenPrefix: null,
   apiTokenLast4: null,
   sessions: [],
   autoSendImage: { enabled: false, imageUrl: '', fileName: '' }
-}, ['sessions', 'autoSendImage'], [
+}, ['sessions', 'autoSendImage', 'usedDemos'], [
   'userId', 'username', 'name', 'email', 'mobile', 'passwordHash', 'apiToken', 'apiTokenHash', 'apiTokenPrefix', 'apiTokenLast4', 'role',
   'plan', 'planExpiresAt', 'dailyMessageCount', 'dailyCountDate', 'walletBalance', 'smsPlan', 'smsPlanExpiresAt', 'planApiPlan', 'planApiExpiresAt', 'gstPlan', 'gstPlanExpiresAt',
-  'status', 'sessions', 'autoSendImage', 'createdAt', 'updatedAt'
+  'usedDemos', 'status', 'sessions', 'autoSendImage', 'createdAt', 'updatedAt'
 ]);
 
 const Otp = createModel('otps', 'id', {

@@ -27,6 +27,12 @@ export function LoginPage({ initialMode }) {
   const [signupStep, setSignupStep] = useState(1) // 1: Mobile, 2: OTP, 3: Success
   const [signupLoading, setSignupLoading] = useState(false)
   const [signupMsg, setSignupMsg] = useState({ text: '', type: '' }) // type: 'ok' | 'err'
+  const [signupServices, setSignupServices] = useState({
+    whatsapp: true,
+    sms: true,
+    plan: true,
+    gst: true
+  })
 
   // Forgot Password Form States (WhatsApp OTP Flow)
   const [forgotMobile, setForgotMobile] = useState('')
@@ -176,10 +182,15 @@ export function LoginPage({ initialMode }) {
     setSignupLoading(true)
     setSignupMsg({ text: '', type: '' })
     try {
+      const selectedServicesList = Object.keys(signupServices).filter(k => signupServices[k])
       const res = await fetch('/api/auth/signup/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile: cleanMobile, otp: cleanOtp })
+        body: JSON.stringify({ 
+          mobile: cleanMobile, 
+          otp: cleanOtp,
+          services: selectedServicesList
+        })
       })
       const data = await res.json()
       if (!res.ok || !data.success) {
@@ -352,7 +363,7 @@ export function LoginPage({ initialMode }) {
                 </div>
               )}
 
-              {/* Step 1: Enter Mobile */}
+              {/* Step 1: Enter Mobile & Select Services */}
               {signupStep === 1 && (
                 <form onSubmit={handleRequestOtp}>
                   <div className="auth-form-group">
@@ -371,10 +382,71 @@ export function LoginPage({ initialMode }) {
                       />
                     </div>
                   </div>
+
+                  {/* 4 Service Demo Selection Checkboxes */}
+                  <div className="auth-form-group" style={{ marginTop: 14 }}>
+                    <label className="auth-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                      <span>फ्री डेमो सर्विसेज चुनें (Select Services for Demo)</span>
+                      <span style={{ fontSize: 11, color: '#0284c7', fontWeight: 700 }}>1 या अधिक चुनें</span>
+                    </label>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      {[
+                        { key: 'whatsapp', icon: '💬', name: 'WhatsApp', desc: 'Auto-reply, bulk msg, bot' },
+                        { key: 'sms', icon: '📱', name: 'Mobile SMS', desc: 'Android Gateway, OTP' },
+                        { key: 'plan', icon: '⚡', name: 'Plan API', desc: 'Operator & Circle Lookup' },
+                        { key: 'gst', icon: '🏛️', name: 'GST+', desc: 'Taxpayer verification' }
+                      ].map((item) => {
+                        const checked = Boolean(signupServices[item.key])
+                        return (
+                          <div
+                            key={item.key}
+                            onClick={() => {
+                              setSignupServices(prev => ({ ...prev, [item.key]: !prev[item.key] }))
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '8px 10px',
+                              borderRadius: 10,
+                              border: checked ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
+                              background: checked ? '#f0f9ff' : '#ffffff',
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease',
+                              userSelect: 'none'
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              readOnly
+                              style={{ accentColor: '#0284c7', width: 16, height: 16, cursor: 'pointer' }}
+                            />
+                            <span style={{ fontSize: 16 }}>{item.icon}</span>
+                            <div style={{ lineHeight: 1.2 }}>
+                              <div style={{ fontSize: 12.5, fontWeight: 700, color: checked ? '#0369a1' : '#1e293b' }}>
+                                {item.name}
+                              </div>
+                              <div style={{ fontSize: 10, color: '#64748b' }}>
+                                {item.desc}
+                              </div>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    <div style={{ fontSize: 11.5, color: '#475569', marginTop: 8, lineHeight: 1.4, background: '#f8fafc', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                      💡 <strong>सुझाव:</strong> जो सर्विस अभी नहीं चुनेंगे, बाद में डैशबोर्ड मेनू से केवल 1 बार <strong>Active Demo</strong> बटन से उसका फ्री डेमो ले सकेंगे।
+                    </div>
+                  </div>
+
                   <button
                     type="submit"
                     className="auth-submit-btn"
                     disabled={signupLoading}
+                    style={{ marginTop: 10 }}
                   >
                     {signupLoading ? 'Sending OTP...' : 'Get OTP on WhatsApp'}
                   </button>
@@ -432,6 +504,32 @@ export function LoginPage({ initialMode }) {
                     <p className="auth-success-desc">
                       For your security, your generated <strong>Password</strong> has been delivered directly to your WhatsApp.
                     </p>
+
+                    <div style={{ marginTop: 12, marginBottom: 12, background: '#f8fafc', padding: '10px 14px', borderRadius: 10, border: '1px solid #e2e8f0', textAlign: 'left' }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
+                        🎁 एक्टिवेटेड फ्री डेमो:
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {Object.keys(signupServices).filter(k => signupServices[k]).length > 0 ? (
+                          Object.keys(signupServices).filter(k => signupServices[k]).map(k => {
+                            const names = { whatsapp: '💬 WhatsApp', sms: '📱 Mobile SMS', plan: '⚡ Plan API', gst: '🏛️ GST+' }
+                            return (
+                              <span key={k} style={{ fontSize: 11, background: '#dcfce7', color: '#166534', padding: '3px 8px', borderRadius: 6, fontWeight: 700 }}>
+                                {names[k] || k} ✓
+                              </span>
+                            )
+                          })
+                        ) : (
+                          <span style={{ fontSize: 11, color: '#64748b' }}>कोई डेमो नहीं चुना गया</span>
+                        )}
+                      </div>
+                      {Object.keys(signupServices).some(k => !signupServices[k]) && (
+                        <div style={{ fontSize: 11, color: '#475569', marginTop: 6 }}>
+                          ⭐ बाकी सर्विसेज आप बाद में डैशबोर्ड में जाकर <strong>"Active Demo"</strong> बटन से 1 बार एक्टिवेट कर सकते हैं।
+                        </div>
+                      )}
+                    </div>
+
                     <span className="auth-success-tip">
                       💬 Open WhatsApp, check your login details and sign in.
                     </span>

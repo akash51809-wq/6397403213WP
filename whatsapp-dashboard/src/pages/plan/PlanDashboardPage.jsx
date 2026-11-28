@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../services/api'
+import ServiceDemoBanner from '../../components/common/ServiceDemoBanner'
 
 export default function PlanDashboardPage() {
   const { notify } = useAuth()
@@ -102,6 +103,9 @@ export default function PlanDashboardPage() {
 
   return (
     <div className="content">
+      {/* Plan API 1-Time Demo Banner */}
+      <ServiceDemoBanner service="plan" />
+
       {/* Hero Header without buttons */}
       <div className="hero">
         <div>

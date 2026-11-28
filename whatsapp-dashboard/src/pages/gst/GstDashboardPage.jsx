@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import ServiceDemoBanner from '../../components/common/ServiceDemoBanner'
 
 export default function GstDashboardPage() {
   const navigate = useNavigate()
@@ -40,6 +41,9 @@ export default function GstDashboardPage() {
 
   return (
     <div className="content">
+      {/* GST 1-Time Demo Banner */}
+      <ServiceDemoBanner service="gst" />
+
       {/* Quick GSTIN Search Box */}
       <div className="card" style={{ marginBottom: 24, borderColor: '#ddd6fe', background: '#ffffff' }}>
         <div className="card-head" style={{ borderBottomColor: '#ede9fe' }}>

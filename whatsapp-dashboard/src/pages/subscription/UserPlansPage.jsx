@@ -4,6 +4,7 @@ import { api } from '../../services/api'
 import { useAuth } from '../../context/AuthContext'
 import PaymentDetailsModal from '../../components/modals/PaymentDetailsModal'
 import AddFundsModal from '../../components/modals/AddFundsModal'
+import ServiceDemoBanner from '../../components/common/ServiceDemoBanner'
 
 const SERVICES = [
   {
@@ -499,6 +500,9 @@ export default function UserPlansPage({ currentUser: propUser, notify: propNotif
               )
             })}
           </div>
+
+          {/* 1-Time Service Demo Activation Banner */}
+          <ServiceDemoBanner service={selectedService} onActivated={fetchPlansData} />
 
           {/* ACTIVE SERVICE STATUS BANNER */}
           <div 

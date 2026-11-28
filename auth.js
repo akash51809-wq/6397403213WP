@@ -1074,6 +1074,24 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
       return res.status(409).json({ success: false, message: 'Account पहले से मौजूद है।' });
     }
 
+    // Extract selected services for free demo (whatsapp, sms, plan, gst)
+    let selectedServices = req.body?.services;
+    if (!Array.isArray(selectedServices)) {
+      if (req.body?.selectedServices && Array.isArray(req.body.selectedServices)) {
+        selectedServices = req.body.selectedServices;
+      } else {
+        selectedServices = ['whatsapp', 'sms', 'plan', 'gst'];
+      }
+    }
+    selectedServices = selectedServices
+      .map(s => String(s).toLowerCase().replace(/[-_]/g, ''))
+      .map(s => s === 'mobilesms' ? 'sms' : (s === 'planapi' ? 'plan' : s))
+      .filter(s => ['whatsapp', 'sms', 'plan', 'gst'].includes(s));
+    selectedServices = Array.from(new Set(selectedServices));
+    if (selectedServices.length === 0 && !Array.isArray(req.body?.services)) {
+      selectedServices = ['whatsapp', 'sms', 'plan', 'gst'];
+    }
+
     const userId = await makeUserId();
     const username = mobile; // User ID = Registered mobile number
     const password = makePassword(); // Random password
@@ -1085,6 +1103,11 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
     const initialExpiresAt = new Date();
     initialExpiresAt.setDate(initialExpiresAt.getDate() + demoDays);
 
+    const isWaSelected = selectedServices.includes('whatsapp');
+    const isSmsSelected = selectedServices.includes('sms');
+    const isPlanSelected = selectedServices.includes('plan');
+    const isGstSelected = selectedServices.includes('gst');
+
     const tokenData = generateApiTokenData();
     const user = await User.create({
       userId,
@@ -1095,10 +1118,31 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
       apiTokenPrefix: tokenData.prefix,
       apiTokenLast4: tokenData.last4,
       role: 'user',
-      plan: defaultPlan,
-      planExpiresAt: initialExpiresAt,
+      plan: isWaSelected ? defaultPlan : '',
+      planExpiresAt: isWaSelected ? initialExpiresAt : null,
+      smsPlan: isSmsSelected ? 'SMS Demo Plan' : '',
+      smsPlanExpiresAt: isSmsSelected ? initialExpiresAt : null,
+      planApiPlan: isPlanSelected ? 'Plan API Demo' : '',
+      planApiExpiresAt: isPlanSelected ? initialExpiresAt : null,
+      gstPlan: isGstSelected ? 'GST Demo' : '',
+      gstPlanExpiresAt: isGstSelected ? initialExpiresAt : null,
+      walletBalance: isGstSelected ? 20 : 0,
+      usedDemos: selectedServices,
       status: 'active'
     });
+
+    // If Plan API demo selected, initialize 100 free trial hits
+    if (isPlanSelected) {
+      try {
+        const { saveUser, findUser } = require('./plan API/services/userService');
+        const pu = await findUser(mobile);
+        if (pu) {
+          pu.remainingHits = 100;
+          pu.totalHits = (pu.totalHits || 0) + 100;
+          await saveUser(pu);
+        }
+      } catch (e) {}
+    }
 
     // Create a WhatsApp session record for this user
     await WhatsAppSession.updateOne(
@@ -1115,6 +1159,26 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
       { upsert: true }
     );
 
+    // Format activated demo services for WhatsApp message
+    const activeNames = [];
+    if (isWaSelected) activeNames.push('WhatsApp Automation');
+    if (isSmsSelected) activeNames.push('Mobile SMS Gateway');
+    if (isPlanSelected) activeNames.push('Plan API');
+    if (isGstSelected) activeNames.push('GST+ Verification');
+
+    const unselectedNames = [];
+    if (!isWaSelected) unselectedNames.push('WhatsApp');
+    if (!isSmsSelected) unselectedNames.push('Mobile SMS');
+    if (!isPlanSelected) unselectedNames.push('Plan API');
+    if (!isGstSelected) unselectedNames.push('GST+');
+
+    let demoSummary = activeNames.length > 0
+      ? `Active Demo (${demoDays} Days): *${activeNames.join(', ')}*`
+      : 'No demo selected at signup.';
+    if (unselectedNames.length > 0) {
+      demoSummary += `\n\n💡 बाकी सर्विस (*${unselectedNames.join(', ')}*) का 1-Time फ्री डेमो आप लॉगिन के बाद Dashboard से "Active Demo" बटन दबाकर ले सकते हैं।`;
+    }
+
     // Send credentials to user's registered WhatsApp via Admin WhatsApp
     const sender = getLiveAdminWhatsAppSender();
     let sentOnWhatsApp = false;
@@ -1122,7 +1186,7 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
       try {
         await sender(
           mobile,
-          `*WA Control Center Account Created!* 🎉\n\nLogin ID: *${username}*\nPassword: *${password}*\nPlan: *${defaultPlan} (${demoDays} Days Trial)*\n\nकृपया लॉगिन करने के बाद Dashboard से अपना WhatsApp scan करें। सुरक्षा के लिए आप Settings से पासवर्ड बदल सकते हैं।`
+          `*WA Control Center Account Created!* 🎉\n\nLogin ID: *${username}*\nPassword: *${password}*\n${demoSummary}\n\nकृपया लॉगिन करने के बाद Dashboard से सर्विस का उपयोग करें। सुरक्षा के लिए आप Settings से पासवर्ड बदल सकते हैं।`
         );
         sentOnWhatsApp = true;
       } catch (sendErr) {
@@ -1135,10 +1199,16 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
       success: true,
       message: 'Account सफलतापूर्वक बन गया है! Login ID और Password आपके WhatsApp नंबर पर भेज दिया गया है।',
       sentOnWhatsApp,
+      selectedServices,
       user: {
         userId,
         username,
-        mobile
+        mobile,
+        plan: user.plan || '',
+        smsPlan: user.smsPlan || '',
+        planApiPlan: user.planApiPlan || '',
+        gstPlan: user.gstPlan || '',
+        usedDemos: user.usedDemos || []
       }
     });
   } catch (error) {
@@ -2748,14 +2818,17 @@ router.post('/api/user/api-token/regenerate', authRequired, async (req, res) => 
 
 router.get('/api/auth/me', authRequired, async (req, res) => {
   const user = req.user;
-  if (!user.planExpiresAt && user.role !== 'admin') {
-    const demoSet = await getDemoSettings();
-    const demoDays = Math.max(1, parseInt(demoSet.demoDays, 10) || 7);
-    const baseDate = user.createdAt ? new Date(user.createdAt) : new Date();
-    user.planExpiresAt = new Date(baseDate.getTime() + demoDays * 24 * 60 * 60 * 1000);
-    if (!user.plan) user.plan = demoSet.planName || 'Demo Plan';
+  // Legacy migration: If user has no usedDemos field and role is user, initialize from existing plans
+  if (!Array.isArray(user.usedDemos)) {
+    const legacyUsed = [];
+    if (user.plan) legacyUsed.push('whatsapp');
+    if (user.smsPlan) legacyUsed.push('sms');
+    if (user.planApiPlan) legacyUsed.push('plan');
+    if (user.gstPlan) legacyUsed.push('gst');
+    user.usedDemos = legacyUsed.length > 0 ? legacyUsed : ['whatsapp'];
     await user.save().catch(() => {});
   }
+  
   res.json({ 
     success: true, 
     user: { 
@@ -2765,7 +2838,7 @@ router.get('/api/auth/me', authRequired, async (req, res) => {
       email: user.email || '',
       mobile: user.mobile || null, 
       role: user.role,
-      plan: user.plan || 'Demo Plan',
+      plan: user.plan || '',
       planExpiresAt: user.planExpiresAt || null,
       walletBalance: Number(user.walletBalance || 0),
       smsPlan: user.smsPlan || '',
@@ -2773,9 +2846,122 @@ router.get('/api/auth/me', authRequired, async (req, res) => {
       planApiPlan: user.planApiPlan || '',
       planApiExpiresAt: user.planApiExpiresAt || null,
       gstPlan: user.gstPlan || '',
-      gstPlanExpiresAt: user.gstPlanExpiresAt || null
+      gstPlanExpiresAt: user.gstPlanExpiresAt || null,
+      usedDemos: Array.isArray(user.usedDemos) ? user.usedDemos : []
     } 
   });
+});
+
+// User: Activate 1-time Free Demo for a service
+router.post(['/api/user/activate-demo', '/api/services/activate-demo'], authRequired, async (req, res) => {
+  try {
+    const user = await User.findOne({ userId: req.user.userId });
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User नहीं मिला।' });
+    }
+
+    const service = String(req.body?.service || '').trim().toLowerCase();
+    const validMap = {
+      whatsapp: 'whatsapp',
+      wa: 'whatsapp',
+      sms: 'sms',
+      'mobile-sms': 'sms',
+      mobilesms: 'sms',
+      plan: 'plan',
+      'plan-api': 'plan',
+      planapi: 'plan',
+      gst: 'gst',
+      gstin: 'gst'
+    };
+
+    const normService = validMap[service];
+    if (!normService) {
+      return res.status(400).json({ 
+        success: false, 
+        message: 'कृपया वैध सर्विस चुनें (whatsapp, mobile-sms, plan-api, gst).' 
+      });
+    }
+
+    const serviceDisplayNames = {
+      whatsapp: 'WhatsApp Automation',
+      sms: 'Mobile SMS Gateway',
+      plan: 'Plan API',
+      gst: 'GST+ Verification'
+    };
+    const sName = serviceDisplayNames[normService];
+
+    const usedDemos = Array.isArray(user.usedDemos) ? [...user.usedDemos] : [];
+    if (usedDemos.includes(normService)) {
+      return res.status(400).json({
+        success: false,
+        code: 'DEMO_ALREADY_USED',
+        message: `आप ${sName} का 1-Time फ्री डेमो पहले ही ले चुके हैं। डेमो केवल 1 बार उपलब्ध है।`
+      });
+    }
+
+    const demoSet = await getDemoSettings();
+    const demoDays = Math.max(1, parseInt(demoSet.demoDays, 10) || 7);
+    const expiresDate = new Date();
+    expiresDate.setDate(expiresDate.getDate() + demoDays);
+
+    if (normService === 'whatsapp') {
+      user.plan = demoSet.planName || 'Demo Plan';
+      user.planExpiresAt = expiresDate;
+    } else if (normService === 'sms') {
+      user.smsPlan = 'SMS Demo Plan';
+      user.smsPlanExpiresAt = expiresDate;
+    } else if (normService === 'plan') {
+      user.planApiPlan = 'Plan API Demo';
+      user.planApiExpiresAt = expiresDate;
+      try {
+        const { saveUser, findUser } = require('./plan API/services/userService');
+        const cleanMobile = user.mobile || user.username;
+        const pu = await findUser(cleanMobile);
+        if (pu) {
+          pu.remainingHits = 100;
+          pu.totalHits = (pu.totalHits || 0) + 100;
+          await saveUser(pu);
+        }
+      } catch (e) {}
+    } else if (normService === 'gst') {
+      user.gstPlan = 'GST Demo';
+      user.gstPlanExpiresAt = expiresDate;
+      if (Number(user.walletBalance || 0) < 10) {
+        user.walletBalance = Number(user.walletBalance || 0) + 20;
+      }
+    }
+
+    usedDemos.push(normService);
+    user.usedDemos = usedDemos;
+    user.updatedAt = new Date();
+    await user.save();
+
+    res.json({
+      success: true,
+      message: `🎉 ${sName} का ${demoDays} दिनों का फ्री डेमो एक्टिव हो गया है!`,
+      service: normService,
+      serviceName: sName,
+      expiresAt: expiresDate.toISOString(),
+      user: {
+        userId: user.userId,
+        username: user.username,
+        role: user.role,
+        plan: user.plan || '',
+        planExpiresAt: user.planExpiresAt || null,
+        smsPlan: user.smsPlan || '',
+        smsPlanExpiresAt: user.smsPlanExpiresAt || null,
+        planApiPlan: user.planApiPlan || '',
+        planApiExpiresAt: user.planApiExpiresAt || null,
+        gstPlan: user.gstPlan || '',
+        gstPlanExpiresAt: user.gstPlanExpiresAt || null,
+        walletBalance: Number(user.walletBalance || 0),
+        usedDemos: user.usedDemos
+      }
+    });
+  } catch (error) {
+    console.error('Activate demo error:', error);
+    res.status(500).json({ success: false, message: error.message || 'डेमो एक्टिवेशन में त्रुटि हुई।' });
+  }
 });
 
 // User Wallet API Endpoints

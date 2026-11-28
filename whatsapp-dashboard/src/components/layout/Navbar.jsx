@@ -67,6 +67,7 @@ const servicesList = [
 export function Navbar() {
   const {
     currentUser,
+    setCurrentUser,
     isAdmin,
     status,
     loadStatus,
@@ -83,6 +84,7 @@ export function Navbar() {
   const meta = pageMeta[location.pathname] || { title: 'Dashboard', eyebrow: 'WHATSAPP AUTOMATION' }
 
   const [serviceMenuOpen, setServiceMenuOpen] = useState(false)
+  const [activatingDemo, setActivatingDemo] = useState(false)
   const serviceMenuRef = useRef(null)
 
   const isSmsActive = location.pathname.startsWith('/sms') || location.pathname.startsWith('/services/mobile-sms')
@@ -97,6 +99,53 @@ export function Navbar() {
     activeService = servicesList[2]
   } else if (isGstActive) {
     activeService = servicesList[3]
+  }
+
+  const activeServiceKey = activeService.id === 'mobile-sms' ? 'sms' : (activeService.id === 'plan-api' ? 'plan' : activeService.id)
+
+  // Check if active service has an active plan
+  const now = Date.now()
+  let hasServicePlan = false
+  if (activeServiceKey === 'whatsapp') {
+    hasServicePlan = Boolean(currentUser?.planExpiresAt && new Date(currentUser.planExpiresAt).getTime() > now)
+  } else if (activeServiceKey === 'sms') {
+    hasServicePlan = Boolean(currentUser?.smsPlanExpiresAt && new Date(currentUser.smsPlanExpiresAt).getTime() > now)
+  } else if (activeServiceKey === 'plan') {
+    hasServicePlan = Boolean(currentUser?.planApiExpiresAt && new Date(currentUser.planApiExpiresAt).getTime() > now)
+  } else if (activeServiceKey === 'gst') {
+    hasServicePlan = Boolean(currentUser?.gstPlanExpiresAt && new Date(currentUser.gstPlanExpiresAt).getTime() > now)
+  }
+
+  const usedDemos = Array.isArray(currentUser?.usedDemos) ? currentUser.usedDemos : []
+  const canActivateDemo = !isAdmin && !hasServicePlan && !usedDemos.includes(activeServiceKey)
+
+  const handleActivateServiceDemo = async () => {
+    if (activatingDemo) return
+    setActivatingDemo(true)
+    try {
+      const res = await fetch('/api/user/activate-demo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
+        },
+        body: JSON.stringify({ service: activeServiceKey })
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Demo activation failed.')
+      }
+      if (data.user && setCurrentUser) {
+        const updated = { ...currentUser, ...data.user }
+        setCurrentUser(updated)
+        try { localStorage.setItem('wa_user', JSON.stringify(updated)) } catch {}
+      }
+      notify(data.message || `🎉 ${activeService.name} का फ्री डेमो सफलतापूर्वक एक्टिवेट हो गया है!`)
+    } catch (err) {
+      notify('एरर: ' + (err.message || 'डेमो एक्टिव नहीं हो सका'))
+    } finally {
+      setActivatingDemo(false)
+    }
   }
 
   // Close dropdown on outside click
@@ -187,6 +236,36 @@ export function Navbar() {
             </div>
           )}
         </div>
+
+        {/* 1-Time Active Demo Button (Visible when user hasn't claimed demo for this service) */}
+        {canActivateDemo && (
+          <button
+            type="button"
+            className="active-demo-nav-btn"
+            onClick={handleActivateServiceDemo}
+            disabled={activatingDemo}
+            title={`Click to activate 1-time free demo for ${activeService.name}`}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+              border: '1.5px solid #fbbf24',
+              color: '#ffffff',
+              borderRadius: 20,
+              padding: '6px 14px',
+              fontWeight: 800,
+              fontSize: 12.5,
+              cursor: activatingDemo ? 'not-allowed' : 'pointer',
+              boxShadow: '0 2px 12px rgba(245, 158, 11, 0.4)',
+              transition: 'all 0.2s ease',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            <span>{activatingDemo ? '⏳' : '⚡'}</span>
+            <span>{activatingDemo ? 'एक्टिव हो रहा है...' : 'Active Demo (डेमो लें)'}</span>
+          </button>
+        )}
 
         {/* User Wallet Balance Pill (Hidden for Admin) */}
         {!isAdmin && (

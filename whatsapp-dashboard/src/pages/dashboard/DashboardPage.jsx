@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../services/api'
+import ServiceDemoBanner from '../../components/common/ServiceDemoBanner'
 import '../../styles/dashboard.css'
 
 export function DashboardPage() {
@@ -130,6 +131,8 @@ export function DashboardPage() {
 
   return (
     <div className="content dashboard-page">
+      {/* WhatsApp 1-Time Demo Banner */}
+      <ServiceDemoBanner service="whatsapp" />
       
       {/* 1. Hero Banner */}
       <section 
