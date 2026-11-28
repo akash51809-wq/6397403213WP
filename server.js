@@ -367,6 +367,34 @@ marketingSubpages.forEach(sp => {
 });
 
 // 2.5 Tools direct downloads & userscript install routes
+app.get(['/install-sync', '/install', '/tools/install'], (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>iHacker Auto-Sync 1-Click Install</title>
+  <style>
+    body { font-family: sans-serif; background: #0f172a; color: #fff; text-align: center; padding: 40px 20px; }
+    .card { max-width: 450px; margin: 0 auto; background: #1e293b; border-radius: 16px; padding: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); border: 1px solid #334155; }
+    h2 { color: #38bdf8; margin-top: 0; }
+    p { color: #94a3b8; font-size: 15px; line-height: 1.5; }
+    .btn { display: block; background: #16a34a; color: #fff; text-decoration: none; font-size: 18px; font-weight: bold; padding: 18px; border-radius: 12px; margin: 25px 0 10px; box-shadow: 0 4px 15px rgba(22,163,74,0.4); }
+    .badge { display: inline-block; background: #3b82f6; color: #fff; padding: 4px 10px; border-radius: 20px; font-size: 12px; margin-bottom: 15px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="badge">Version 1.3 (HttpOnly Supported)</span>
+    <h2>iHacker Auto-Sync</h2>
+    <p>नीचे दिए गए हरे बटन पर टैप करें। Tampermonkey खुद खुल जाएगा और <b>Update / Install</b> का विकल्प दिखाएगा।</p>
+    <a href="/ihacker-auto-sync.user.js" class="btn">🚀 यहाँ टैप करके अपडेट करें</a>
+    <p style="font-size: 13px; color: #64748b; margin-top: 20px;">इंस्टॉल होने के बाद ihacker.in/phonelookup/ खोलें।</p>
+  </div>
+</body>
+</html>`);
+});
+
 app.get(['/tools/ihacker-auto-sync.user.js', '/ihacker-auto-sync.user.js'], (req, res) => {
   res.setHeader('Content-Type', 'text/javascript');
   res.sendFile(path.join(__dirname, 'tools', 'ihacker-auto-sync.user.js'));
