@@ -366,6 +366,15 @@ marketingSubpages.forEach(sp => {
   });
 });
 
+// 2.5 Tools direct downloads & userscript install routes
+app.get(['/tools/ihacker-auto-sync.user.js', '/ihacker-auto-sync.user.js'], (req, res) => {
+  res.setHeader('Content-Type', 'text/javascript');
+  res.sendFile(path.join(__dirname, 'tools', 'ihacker-auto-sync.user.js'));
+});
+app.get(['/tools/ihacker-extension.zip', '/ihacker-extension.zip'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'tools', 'ihacker-auto-sync-extension.zip'));
+});
+
 // 3. Main home page (React Multi-Service 3D Portal)
 app.get(['/', '/index.html'], (req, res) => {
   const reactIndex = path.join(distPath, 'index.html');
