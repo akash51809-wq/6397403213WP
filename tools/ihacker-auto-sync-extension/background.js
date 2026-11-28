@@ -3,7 +3,7 @@
  * Listens for cookie updates on ihacker.in and pushes them to WhatsApp Automation Server
  */
 
-const DEFAULT_SERVER_URL = 'https://local-whatsapp-eq4i.onrender.com';
+const DEFAULT_SERVER_URL = 'https://services.easyrechargesolution.com';
 const DEFAULT_SYNC_KEY = 'ers_sync_secret_8899';
 
 async function getConfig() {

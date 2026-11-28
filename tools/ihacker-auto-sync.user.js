@@ -16,7 +16,7 @@
     'use strict';
 
     // 1. Configuration
-    const SERVER_URL = 'https://local-whatsapp-eq4i.onrender.com'; // Change to your server URL
+    const SERVER_URL = 'https://services.easyrechargesolution.com'; // Production Server URL
     const SYNC_KEY = 'ers_sync_secret_8899'; // Default sync key
 
     function getCookie(name) {
