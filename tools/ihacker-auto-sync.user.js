@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         iHacker Cookie Auto-Sync Helper
 // @namespace    https://services.easyrechargesolution.com/
-// @version      1.5
+// @version      1.6
 // @description  Automatically syncs active iHacker verified session cookie to WhatsApp Automation Server
 // @author       WhatsApp Automation
 // @match        *://*.ihacker.in/*
@@ -79,37 +79,56 @@
         if (typeof GM_cookie === 'undefined' || typeof GM_cookie.list !== 'function') {
             return cb(null, 'No GM_cookie API');
         }
-        try {
-            GM_cookie.list({ url: location.href }, function(cookies, err) {
-                if (!err && Array.isArray(cookies) && cookies.length > 0) {
-                    return cb(cookies);
-                }
-                GM_cookie.list({ domain: 'ihacker.in' }, function(c2, err2) {
-                    if (!err2 && Array.isArray(c2) && c2.length > 0) {
-                        return cb(c2);
-                    }
-                    GM_cookie.list({}, function(c3, err3) {
-                        if (!err3 && Array.isArray(c3) && c3.length > 0) {
-                            return cb(c3);
+
+        const targets = [
+            { url: 'https://www.ihacker.in/phonelookup/' },
+            { domain: 'www.ihacker.in' },
+            { domain: '.ihacker.in' },
+            { domain: 'ihacker.in' },
+            { url: location.href }
+        ];
+
+        let combined = [];
+        let done = 0;
+
+        targets.forEach(t => {
+            try {
+                GM_cookie.list(t, function(cookies, err) {
+                    done++;
+                    if (!err && Array.isArray(cookies)) {
+                        for (let c of cookies) {
+                            if (!combined.some(x => x.name === c.name)) {
+                                combined.push(c);
+                            }
                         }
-                        cb(null, err || err2 || err3 || 'No cookies returned');
-                    });
+                    }
+                    if (done === targets.length) {
+                        cb(combined);
+                    }
                 });
-            });
-        } catch (e) {
-            cb(null, e.message);
-        }
+            } catch (e) {
+                done++;
+                if (done === targets.length) cb(combined);
+            }
+        });
     }
 
     function checkAndSync(isManual) {
         tryGmCookie(function(cookies, gmErr) {
             if (cookies && Array.isArray(cookies) && cookies.length > 0) {
-                const cookieString = cookies.map(c => c.name + '=' + c.value).join('; ');
-                const names = cookies.map(c => c.name).join(', ');
+                const ihk = cookies.find(c => c.name === 'IHKPHONE' || (c.name && c.name.toLowerCase().includes('phone')) || /^[a-f0-9]{32}$/i.test(c.value));
+                
+                let cookieString = '';
+                if (ihk) {
+                    cookieString = 'IHKPHONE=' + ihk.value + '; ' + cookies.map(c => c.name + '=' + c.value).join('; ');
+                } else {
+                    cookieString = cookies.map(c => c.name + '=' + c.value).join('; ');
+                }
 
                 if (cookieString !== lastSyncedCookie) {
                     lastSyncedCookie = cookieString;
-                    showNotification('Syncing: ' + names + '...', '#d97706');
+                    const label = ihk ? 'IHKPHONE (' + ihk.value.slice(0, 6) + '...)' : 'All Cookies';
+                    showNotification('Syncing: ' + label, '#d97706');
                     syncCookieToServer(cookieString);
                     return;
                 } else {
