@@ -679,11 +679,17 @@ async function handleSendSms(req, res) {
     }
 
     if (user.role !== 'admin' && String(user.userId).toUpperCase() !== 'ADMIN') {
-      if (!user.smsPlan || (user.smsPlanExpiresAt && new Date(user.smsPlanExpiresAt).getTime() < Date.now())) {
+      const isSmsPlanActive = Boolean(
+        user.smsPlan &&
+        user.smsPlanExpiresAt &&
+        new Date(user.smsPlanExpiresAt).getTime() > Date.now()
+      );
+      if (!isSmsPlanActive) {
         return res.status(403).json({
           success: false,
           status: false,
-          message: 'आपका SMS प्लान सक्रिय नहीं है या समाप्त हो चुका है। कृपया SMS प्लान सब्सक्राइब करें।'
+          code: 'SMS_PLAN_REQUIRED',
+          message: 'आपका SMS प्लान सक्रिय नहीं है या समाप्त हो चुका है। कृपया SMS प्लान सब्सक्राइब करें या 1-Time फ्री डेमो एक्टिवेट करें।'
         });
       }
       const planDoc = await Plan.findOne({

@@ -50,17 +50,17 @@ async function checkAndDeductPlanHit(auth, res, mobileNo = null) {
 
   if (isAdmin) return true;
 
-  // 2. Active Subscription check for regular users
-  const hasActivePlan = appUser && (
-    (appUser.planApiExpiresAt && new Date(appUser.planApiExpiresAt).getTime() > Date.now()) ||
-    (appUser.planExpiresAt && new Date(appUser.planExpiresAt).getTime() > Date.now()) ||
-    (appUser.planApiPlan && !appUser.planApiExpiresAt)
+  // 2. Strict Active Subscription check for regular users
+  const isPlanActive = Boolean(
+    appUser &&
+    (appUser.planApiPlan || appUser.plan) &&
+    (
+      (appUser.planApiExpiresAt && new Date(appUser.planApiExpiresAt).getTime() > Date.now()) ||
+      (appUser.planExpiresAt && new Date(appUser.planExpiresAt).getTime() > Date.now())
+    )
   );
 
-  // 3. Deduct from plan hit quota
-  const userId = auth?.user?.id || appUser?.userId || appUser?.id || appUser?.mobile;
-  const hitCheck = await deductUserHit(userId);
-  if (!hitCheck.allowed && !hasActivePlan) {
+  if (!isPlanActive) {
     res.status(200).json({
       "ERROR": "4",
       "STATUS": "4",
@@ -72,8 +72,29 @@ async function checkAndDeductPlanHit(auth, res, mobileNo = null) {
       "CircleCode": "null",
       "RDATA": null,
       "DATA": null,
-      "Message": "Active Plan Required! Insufficient plan API hits. Please purchase or renew your Plan API package from subscription plans.",
-      "MESSAGE": "Active Plan Required! Insufficient plan API hits. Please purchase or renew your Plan API package from subscription plans."
+      "Message": "Active Plan API Required! Your plan has expired or is not active. Please subscribe or activate 1-time free demo.",
+      "MESSAGE": "Active Plan API Required! Your plan has expired or is not active. Please subscribe or activate 1-time free demo."
+    });
+    return false;
+  }
+
+  // 3. Deduct from plan hit quota
+  const userId = auth?.user?.id || appUser?.userId || appUser?.id || appUser?.mobile;
+  const hitCheck = await deductUserHit(userId);
+  if (!hitCheck.allowed) {
+    res.status(200).json({
+      "ERROR": "4",
+      "STATUS": "4",
+      "error": "4",
+      ...(mobileNo ? { "Mobile": String(mobileNo).trim(), "MOBILENO": String(mobileNo).trim() } : {}),
+      "Operator": "null",
+      "OpCode": "null",
+      "Circle": "null",
+      "CircleCode": "null",
+      "RDATA": null,
+      "DATA": null,
+      "Message": "Hits Exhausted! Insufficient plan API hits. Please purchase or renew your Plan API package from subscription plans.",
+      "MESSAGE": "Hits Exhausted! Insufficient plan API hits. Please purchase or renew your Plan API package from subscription plans."
     });
     return false;
   }
@@ -108,20 +129,39 @@ async function checkAndDeductPanelHit(req, res) {
     const isAdmin = authUser.role === 'admin' || String(authUser.userId).toUpperCase() === 'ADMIN';
     if (isAdmin) return true;
 
+    // Strict plan check
+    const isPlanActive = Boolean(
+      (authUser.planApiPlan || authUser.plan) &&
+      (
+        (authUser.planApiExpiresAt && new Date(authUser.planApiExpiresAt).getTime() > Date.now()) ||
+        (authUser.planExpiresAt && new Date(authUser.planExpiresAt).getTime() > Date.now())
+      )
+    );
+
+    if (!isPlanActive) {
+      res.status(403).json({
+        success: false,
+        code: 'PLAN_REQUIRED',
+        message: 'Active Plan API पैकेज की आवश्यकता है! आपका Plan API प्लान समाप्त हो चुका है या एक्टिव नहीं है। कृपया Subscription पेज पर जाकर प्लान सब्सक्राइब करें या 1-Time फ्री डेमो एक्टिवेट करें।'
+      });
+      return false;
+    }
+
     // Deduct from user's Plan API hit quota
     const userId = authUser.userId || authUser.id || authUser.mobile;
     const hitCheck = await deductUserHit(userId);
     if (!hitCheck.allowed) {
       res.status(403).json({
         success: false,
-        code: 'PLAN_REQUIRED',
-        message: 'Active Plan API पैकेज की आवश्यकता है! कृपया Subscription पेज पर जाकर Plan API प्लान खरीदें।'
+        code: 'HITS_EXHAUSTED',
+        message: 'आपके Plan API के टेस्ट हिट्स (Hits) समाप्त हो चुके हैं! कृपया अतिरिक्त हिट्स या प्लान खरीदें।'
       });
       return false;
     }
     return true;
   } catch (e) {
-    return true;
+    res.status(500).json({ success: false, message: 'Plan validation error: ' + e.message });
+    return false;
   }
 }
 

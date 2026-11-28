@@ -312,9 +312,24 @@ router.post('/api/gst/search', authRequired, async (req, res) => {
     const user = req.user;
     const isAdmin = user && (user.role === 'admin' || String(user.userId).toUpperCase() === 'ADMIN');
 
-    let pricePerHit = 1.0;
     if (!isAdmin) {
-      // Find active GST plan or default pricePerHit
+      // 1. Strict Active GST Plan check
+      const isGstPlanActive = Boolean(
+        user.gstPlan &&
+        user.gstPlanExpiresAt &&
+        new Date(user.gstPlanExpiresAt).getTime() > Date.now()
+      );
+
+      if (!isGstPlanActive) {
+        return res.status(403).json({
+          success: false,
+          code: 'GST_PLAN_REQUIRED',
+          message: 'GST सर्विस एक्टिव नहीं है या समाप्त हो चुकी है! कृपया GST प्लान सब्सक्राइब करें या 1-Time फ्री डेमो एक्टिवेट करें।'
+        });
+      }
+
+      // 2. Find active GST plan or default pricePerHit
+      let pricePerHit = 1.0;
       let planDoc = null;
       if (user.gstPlan) {
         planDoc = await Plan.findOne({ service: 'gst', name: new RegExp(`^${user.gstPlan}$`, 'i'), active: true });
@@ -421,10 +436,25 @@ router.get('/api/v1/gst/verify', async (req, res) => {
     let authUser = null;
     if (token) {
       try {
-        const { verifyToken } = require('./auth');
-        const decoded = verifyToken(token);
-        if (decoded && decoded.userId) {
-          authUser = await User.findOne({ userId: decoded.userId });
+        const { verifyToken, getCandidateTokens } = require('./auth');
+        try {
+          const decoded = verifyToken(token);
+          if (decoded && decoded.userId) {
+            authUser = await User.findOne({ userId: decoded.userId });
+          }
+        } catch (e) {}
+
+        if (!authUser && typeof getCandidateTokens === 'function') {
+          const candidateTokens = getCandidateTokens(token);
+          const crypto = require('crypto');
+          for (const cand of candidateTokens) {
+            authUser = await User.findOne({ apiToken: cand });
+            if (!authUser) {
+              const tokenHash = crypto.createHash('sha256').update(cand).digest('hex');
+              authUser = await User.findOne({ $or: [{ apiTokenHash: tokenHash }, { apiToken: cand }] });
+            }
+            if (authUser) break;
+          }
         }
       } catch (e) {}
     }
@@ -432,8 +462,27 @@ router.get('/api/v1/gst/verify', async (req, res) => {
     if (!authUser) {
       return res.status(401).json({
         success: false,
-        error: 'Unauthorized! Please provide a valid Bearer token in header or ?token=YOUR_TOKEN parameter.'
+        error: 'Unauthorized! Please provide a valid Bearer token or apiToken in header or ?token= parameter.'
       });
+    }
+
+    const isAdmin = authUser.role === 'admin' || String(authUser.userId).toUpperCase() === 'ADMIN';
+
+    // Strict plan gating for non-admin
+    if (!isAdmin) {
+      const isGstPlanActive = Boolean(
+        authUser.gstPlan &&
+        authUser.gstPlanExpiresAt &&
+        new Date(authUser.gstPlanExpiresAt).getTime() > Date.now()
+      );
+
+      if (!isGstPlanActive) {
+        return res.status(403).json({
+          success: false,
+          code: 'GST_PLAN_REQUIRED',
+          error: 'Forbidden! GST service is not active or has expired. Please subscribe to a GST plan or activate your 1-time free demo.'
+        });
+      }
     }
 
     let pricePerHit = 1.0;
@@ -447,7 +496,6 @@ router.get('/api/v1/gst/verify', async (req, res) => {
     } catch (e) {}
 
     const curBalance = Number(authUser.walletBalance || 0);
-    const isAdmin = authUser.role === 'admin' || String(authUser.userId).toUpperCase() === 'ADMIN';
 
     if (!isAdmin && curBalance < pricePerHit) {
       return res.status(402).json({

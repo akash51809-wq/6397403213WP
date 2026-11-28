@@ -13,10 +13,35 @@ export default function UsersPage({ notify: propNotify }) {
   const [statusFilter, setStatusFilter] = useState('all')
   const [waFilter, setWaFilter] = useState('all')
   const [editingUser, setEditingUser] = useState(null)
-  const [editForm, setEditForm] = useState({ name: '', mobile: '', plan: 'Standard', role: 'user', status: 'active' })
+  const [editForm, setEditForm] = useState({ 
+    name: '', 
+    mobile: '', 
+    plan: 'Standard', 
+    smsPlan: '',
+    planApiPlan: '',
+    planApiHits: 0,
+    gstPlan: '',
+    walletBalance: 0,
+    role: 'user', 
+    status: 'active' 
+  })
   const [savingEdit, setSavingEdit] = useState(false)
   const [actionLoading, setActionLoading] = useState('')
   const [sentNotice, setSentNotice] = useState(null)
+
+  const getServiceStatus = (planName, expiresAt) => {
+    if (!planName) return { label: 'NO PLAN', type: 'none', color: '#64748b', bg: '#f1f5f9' }
+    const now = Date.now()
+    const expTime = expiresAt ? new Date(expiresAt).getTime() : 0
+    if (expiresAt && expTime < now) {
+      return { label: 'EXPIRED', type: 'expired', color: '#dc2626', bg: '#fee2e2' }
+    }
+    const isDemo = String(planName).toLowerCase().includes('demo')
+    if (isDemo) {
+      return { label: 'DEMO', type: 'demo', color: '#d97706', bg: '#fef3c7' }
+    }
+    return { label: 'PAID', type: 'paid', color: '#16a34a', bg: '#dcfce7' }
+  }
 
   const fetchUsers = useCallback(async () => {
     setLoading(true)
@@ -74,7 +99,12 @@ export default function UsersPage({ notify: propNotify }) {
     setEditForm({
       name: u.name || '',
       mobile: u.mobile || u.username || '',
-      plan: u.plan || 'Standard',
+      plan: u.plan || '',
+      smsPlan: u.smsPlan || '',
+      planApiPlan: u.planApiPlan || '',
+      planApiHits: u.planApiHits !== undefined ? u.planApiHits : 0,
+      gstPlan: u.gstPlan || '',
+      walletBalance: Number(u.walletBalance || 0),
       role: u.role || 'user',
       status: u.status || 'active'
     })
@@ -132,7 +162,15 @@ export default function UsersPage({ notify: propNotify }) {
         'Full Name': u.name || u.username || 'N/A',
         'Mobile Number': u.mobile || u.username || '',
         'Role': (u.role || 'user').toUpperCase(),
-        'Subscription Plan': u.plan || 'Standard',
+        'WhatsApp Plan': u.plan || 'None',
+        'WhatsApp Plan Status': getServiceStatus(u.plan, u.planExpiresAt).label,
+        'SMS Gateway Plan': u.smsPlan || 'None',
+        'SMS Plan Status': getServiceStatus(u.smsPlan, u.smsPlanExpiresAt).label,
+        'Plan API Plan': u.planApiPlan || 'None',
+        'Plan API Hits': u.planApiHits || 0,
+        'GST Portal Plan': u.gstPlan || 'None',
+        'Wallet Balance (Rs)': Number(u.walletBalance || 0).toFixed(2),
+        'Demos Claimed': Array.isArray(u.usedDemos) ? u.usedDemos.join(', ') : 'None',
         'Account Status': u.status === 'active' ? 'Active' : 'Inactive',
         'WhatsApp Status': u.whatsappStatus === 'connected' ? 'Connected' : (u.whatsappStatus === 'waiting' || u.whatsappStatus === 'connecting') ? 'Waiting Scan' : 'Disconnected',
         'WhatsApp Phone': u.whatsappPhone ? `+${u.whatsappPhone}` : (u.whatsappStatus === 'connected' ? `+${u.mobile || ''}` : 'N/A'),
@@ -295,25 +333,26 @@ export default function UsersPage({ notify: propNotify }) {
             <thead>
               <tr>
                 <th style={{ width: 36, textAlign: 'center' }}>#</th>
-                <th style={{ minWidth: 160 }}>User</th>
-                <th style={{ minWidth: 160 }}>Mobile / WhatsApp</th>
-                <th style={{ minWidth: 105 }}>Joined</th>
-                <th style={{ minWidth: 130 }}>Plan / Performance</th>
-                <th style={{ minWidth: 80 }}>Status</th>
-                <th style={{ minWidth: 140, textAlign: 'center' }}>Actions</th>
+                <th style={{ minWidth: 140 }}>User</th>
+                <th style={{ minWidth: 140 }}>Mobile / WA</th>
+                <th style={{ minWidth: 240 }}>4 Services Plans (Paid / Demo)</th>
+                <th style={{ minWidth: 130 }}>Demos Claimed</th>
+                <th style={{ minWidth: 90 }}>Joined</th>
+                <th style={{ minWidth: 70 }}>Status</th>
+                <th style={{ minWidth: 130, textAlign: 'center' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '24px 16px', color: '#6b7280' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '24px 16px', color: '#6b7280' }}>
                     <div className="spinner-border spinner-border-sm text-primary" role="status" style={{ marginRight: 8, display: 'inline-block' }}></div>
                     उपयोगकर्ता लोड हो रहे हैं (Loading users)...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '24px 16px', color: '#6b7280' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '24px 16px', color: '#6b7280' }}>
                     <div style={{ fontSize: 22, marginBottom: 4 }}>🔍</div>
                     <strong style={{ display: 'block', fontSize: 13, color: 'var(--text-main, #282f53)' }}>कोई उपयोगकर्ता नहीं मिला</strong>
                     <span style={{ fontSize: 12, color: 'var(--text-muted, #8fa0b2)' }}>No users found matching your search or filters.</span>
@@ -323,7 +362,6 @@ export default function UsersPage({ notify: propNotify }) {
                 filteredUsers.map((u, index) => {
                   const avatarLetter = (u.name || u.username || 'U')[0].toUpperCase()
                   const avatarBg = avatarPalettes[index % avatarPalettes.length]
-                  const perfPercent = u.status === 'active' ? (u.whatsappStatus === 'connected' ? 85 : 50) : 15
 
                   return (
                     <tr key={u.userId || u._id}>
@@ -382,29 +420,82 @@ export default function UsersPage({ notify: propNotify }) {
                         </div>
                       </td>
 
+                      {/* 4 Services Plans (WhatsApp, SMS, Plan API, GST+) */}
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3.5, minWidth: 220, fontSize: 11 }}>
+                          {/* WhatsApp */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ color: '#1e293b', fontWeight: 600 }}>💬 WA: <strong>{u.plan || 'No Plan'}</strong></span>
+                            {(() => {
+                              const s = getServiceStatus(u.plan, u.planExpiresAt)
+                              return <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, fontWeight: 800, color: s.color, background: s.bg, border: `1px solid ${s.color}30` }}>{s.label}</span>
+                            })()}
+                          </div>
+                          {/* SMS */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ color: '#1e293b', fontWeight: 600 }}>📱 SMS: <strong>{u.smsPlan || 'No Plan'}</strong></span>
+                            {(() => {
+                              const s = getServiceStatus(u.smsPlan, u.smsPlanExpiresAt)
+                              return <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, fontWeight: 800, color: s.color, background: s.bg, border: `1px solid ${s.color}30` }}>{s.label}</span>
+                            })()}
+                          </div>
+                          {/* Plan API */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ color: '#1e293b', fontWeight: 600 }}>⚡ Plan: <strong>{u.planApiPlan || 'No Plan'}</strong> <small style={{ color: '#64748b' }}>({u.planApiHits || 0} hits)</small></span>
+                            {(() => {
+                              const s = getServiceStatus(u.planApiPlan, u.planApiExpiresAt)
+                              return <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, fontWeight: 800, color: s.color, background: s.bg, border: `1px solid ${s.color}30` }}>{s.label}</span>
+                            })()}
+                          </div>
+                          {/* GST+ */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <span style={{ color: '#1e293b', fontWeight: 600 }}>🏛️ GST: <strong>{u.gstPlan || 'No Plan'}</strong> <small style={{ color: '#16a34a', fontWeight: 700 }}>(₹{Number(u.walletBalance || 0).toFixed(0)})</small></span>
+                            {(() => {
+                              const s = getServiceStatus(u.gstPlan, u.gstPlanExpiresAt)
+                              return <span style={{ fontSize: 9, padding: '1px 5px', borderRadius: 4, fontWeight: 800, color: s.color, background: s.bg, border: `1px solid ${s.color}30` }}>{s.label}</span>
+                            })()}
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Demos Claimed */}
+                      <td>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4, minWidth: 125, fontSize: 10 }}>
+                          {[
+                            { key: 'whatsapp', icon: '💬', label: 'WA' },
+                            { key: 'sms', icon: '📱', label: 'SMS' },
+                            { key: 'plan', icon: '⚡', label: 'Plan' },
+                            { key: 'gst', icon: '🏛️', label: 'GST' }
+                          ].map(srv => {
+                            const isClaimed = Array.isArray(u.usedDemos) && u.usedDemos.includes(srv.key)
+                            return (
+                              <span 
+                                key={srv.key}
+                                title={isClaimed ? `${srv.label} demo claimed` : `${srv.label} demo available`}
+                                style={{
+                                  padding: '2px 4px',
+                                  borderRadius: 4,
+                                  fontWeight: 700,
+                                  background: isClaimed ? '#dbeafe' : '#f8fafc',
+                                  color: isClaimed ? '#1d4ed8' : '#94a3b8',
+                                  border: isClaimed ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 2
+                                }}
+                              >
+                                <span>{srv.icon}</span>
+                                <span>{srv.label}</span>
+                                <span>{isClaimed ? '✓' : '○'}</span>
+                              </span>
+                            )
+                          })}
+                        </div>
+                      </td>
+
                       {/* Joined Date */}
                       <td style={{ fontSize: '0.78rem', color: 'var(--text-muted, #505d69)', whiteSpace: 'nowrap' }}>
                         {u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}
-                      </td>
-
-                      {/* Plan / Performance */}
-                      <td>
-                        <div className="d-flex align-items-center justify-content-between" style={{ marginBottom: 2 }}>
-                          <span className="badge badge-primary-light font-weight-bold" style={{ fontSize: 10, padding: '1px 5px', lineHeight: 1 }}>
-                            {u.plan || 'Standard'}
-                          </span>
-                          <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted, #505d69)' }}>{perfPercent}%</span>
-                        </div>
-                        <div className="progress progress-sm" style={{ height: 4, borderRadius: 6, background: '#f0f2f7', minWidth: 70 }}>
-                          <div 
-                            className={`progress-bar ${perfPercent >= 70 ? 'bg-primary' : perfPercent >= 40 ? 'bg-warning' : 'bg-danger'}`} 
-                            style={{ 
-                              width: `${perfPercent}%`,
-                              borderRadius: 6,
-                              background: perfPercent >= 70 ? '#705ec8' : perfPercent >= 40 ? '#f59e0b' : '#ef4444'
-                            }}
-                          ></div>
-                        </div>
                       </td>
 
                       {/* Account Status */}
@@ -507,50 +598,120 @@ export default function UsersPage({ notify: propNotify }) {
                 </div>
                 <div className="row g-2 mb-3">
                   <div className="col-6">
-                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 6 }}>
-                      Subscription Plan
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      💬 WhatsApp Plan
                     </label>
-                    <select 
+                    <input 
+                      type="text" 
                       className="form-control"
                       value={editForm.plan} 
                       onChange={e => setEditForm(prev => ({ ...prev, plan: e.target.value }))}
-                      style={{ height: 40, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '8px 12px' }}
-                    >
-                      <option value="Free">Free (मुफ़्त)</option>
-                      <option value="Starter">Starter</option>
-                      <option value="Standard">Standard</option>
-                      <option value="Pro">Pro</option>
-                      <option value="Enterprise">Enterprise</option>
-                    </select>
+                      placeholder="e.g. Startup, Business, Demo Plan"
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    />
                   </div>
                   <div className="col-6">
-                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 6 }}>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      📱 SMS Gateway Plan
+                    </label>
+                    <input 
+                      type="text" 
+                      className="form-control"
+                      value={editForm.smsPlan} 
+                      onChange={e => setEditForm(prev => ({ ...prev, smsPlan: e.target.value }))}
+                      placeholder="e.g. SMS Basic, SMS Demo Plan"
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      ⚡ Plan API Plan
+                    </label>
+                    <input 
+                      type="text" 
+                      className="form-control"
+                      value={editForm.planApiPlan} 
+                      onChange={e => setEditForm(prev => ({ ...prev, planApiPlan: e.target.value }))}
+                      placeholder="e.g. Plan API Demo, 50k Hits"
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    />
+                  </div>
+                  <div className="col-6">
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      ⚡ Plan API Hits Remaining
+                    </label>
+                    <input 
+                      type="number" min="0"
+                      className="form-control"
+                      value={editForm.planApiHits} 
+                      onChange={e => setEditForm(prev => ({ ...prev, planApiHits: e.target.value }))}
+                      placeholder="100"
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      🏛️ GST Portal Plan
+                    </label>
+                    <input 
+                      type="text" 
+                      className="form-control"
+                      value={editForm.gstPlan} 
+                      onChange={e => setEditForm(prev => ({ ...prev, gstPlan: e.target.value }))}
+                      placeholder="e.g. GST Demo, Pay-Per-Hit"
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    />
+                  </div>
+                  <div className="col-6">
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      👛 Wallet Balance (₹)
+                    </label>
+                    <input 
+                      type="number" min="0" step="0.5"
+                      className="form-control"
+                      value={editForm.walletBalance} 
+                      onChange={e => setEditForm(prev => ({ ...prev, walletBalance: e.target.value }))}
+                      placeholder="0.00"
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col-6">
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
                       Role
                     </label>
                     <select 
                       className="form-control"
                       value={editForm.role} 
                       onChange={e => setEditForm(prev => ({ ...prev, role: e.target.value }))}
-                      style={{ height: 40, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '8px 12px' }}
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
                     >
                       <option value="user">User</option>
                       <option value="admin">Admin</option>
                     </select>
                   </div>
-                </div>
-                <div className="form-group mb-2">
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 6 }}>
-                    Account Status
-                  </label>
-                  <select 
-                    className="form-control"
-                    value={editForm.status} 
-                    onChange={e => setEditForm(prev => ({ ...prev, status: e.target.value }))}
-                    style={{ height: 40, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '8px 12px' }}
-                  >
-                    <option value="active">Active (सक्रिय)</option>
-                    <option value="inactive">Inactive (निष्क्रिय)</option>
-                  </select>
+                  <div className="col-6">
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334455', marginBottom: 4 }}>
+                      Account Status
+                    </label>
+                    <select 
+                      className="form-control"
+                      value={editForm.status} 
+                      onChange={e => setEditForm(prev => ({ ...prev, status: e.target.value }))}
+                      style={{ height: 38, borderRadius: 8, border: '1px solid var(--border-color, #d4dce4)', width: '100%', padding: '6px 10px', fontSize: 13 }}
+                    >
+                      <option value="active">Active (सक्रिय)</option>
+                      <option value="inactive">Inactive (निष्क्रिय)</option>
+                    </select>
+                  </div>
                 </div>
               </div>
               <div className="modal-footer" style={{ padding: '14px 22px', background: 'var(--header-bg, #f8fafc)', borderTop: '1px solid #eef2f6', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>

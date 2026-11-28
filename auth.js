@@ -1097,16 +1097,23 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
     const password = makePassword(); // Random password
 
     const demoSet = await getDemoSettings();
-    const demoDays = Math.max(1, parseInt(demoSet.demoDays, 10) || 7);
-    const defaultPlan = demoSet.planName || 'Demo Plan';
+    const waDays = Math.max(1, parseInt(demoSet.whatsapp?.demoDays || demoSet.demoDays, 10) || 7);
+    const smsDays = Math.max(1, parseInt(demoSet.sms?.demoDays, 10) || 7);
+    const planDays = Math.max(1, parseInt(demoSet.plan?.demoDays, 10) || 7);
+    const gstDays = Math.max(1, parseInt(demoSet.gst?.demoDays, 10) || 7);
 
-    const initialExpiresAt = new Date();
-    initialExpiresAt.setDate(initialExpiresAt.getDate() + demoDays);
+    const waExpiresAt = new Date(); waExpiresAt.setDate(waExpiresAt.getDate() + waDays);
+    const smsExpiresAt = new Date(); smsExpiresAt.setDate(smsExpiresAt.getDate() + smsDays);
+    const planExpiresAt = new Date(); planExpiresAt.setDate(planExpiresAt.getDate() + planDays);
+    const gstExpiresAt = new Date(); gstExpiresAt.setDate(gstExpiresAt.getDate() + gstDays);
 
     const isWaSelected = selectedServices.includes('whatsapp');
     const isSmsSelected = selectedServices.includes('sms');
     const isPlanSelected = selectedServices.includes('plan');
     const isGstSelected = selectedServices.includes('gst');
+
+    const trialGstBalance = Math.max(0, parseFloat(demoSet.gst?.trialBalance) || 20);
+    const trialPlanHits = Math.max(0, parseInt(demoSet.plan?.hits, 10) || 100);
 
     const tokenData = generateApiTokenData();
     const user = await User.create({
@@ -1118,27 +1125,27 @@ router.post('/api/auth/signup/verify', otpLimiter, async (req, res) => {
       apiTokenPrefix: tokenData.prefix,
       apiTokenLast4: tokenData.last4,
       role: 'user',
-      plan: isWaSelected ? defaultPlan : '',
-      planExpiresAt: isWaSelected ? initialExpiresAt : null,
-      smsPlan: isSmsSelected ? 'SMS Demo Plan' : '',
-      smsPlanExpiresAt: isSmsSelected ? initialExpiresAt : null,
-      planApiPlan: isPlanSelected ? 'Plan API Demo' : '',
-      planApiExpiresAt: isPlanSelected ? initialExpiresAt : null,
-      gstPlan: isGstSelected ? 'GST Demo' : '',
-      gstPlanExpiresAt: isGstSelected ? initialExpiresAt : null,
-      walletBalance: isGstSelected ? 20 : 0,
+      plan: isWaSelected ? (demoSet.whatsapp?.planName || 'Demo Plan') : '',
+      planExpiresAt: isWaSelected ? waExpiresAt : null,
+      smsPlan: isSmsSelected ? (demoSet.sms?.planName || 'SMS Demo Plan') : '',
+      smsPlanExpiresAt: isSmsSelected ? smsExpiresAt : null,
+      planApiPlan: isPlanSelected ? (demoSet.plan?.planName || 'Plan API Demo') : '',
+      planApiExpiresAt: isPlanSelected ? planExpiresAt : null,
+      gstPlan: isGstSelected ? (demoSet.gst?.planName || 'GST Demo') : '',
+      gstPlanExpiresAt: isGstSelected ? gstExpiresAt : null,
+      walletBalance: isGstSelected ? trialGstBalance : 0,
       usedDemos: selectedServices,
       status: 'active'
     });
 
-    // If Plan API demo selected, initialize 100 free trial hits
+    // If Plan API demo selected, initialize configured free trial hits
     if (isPlanSelected) {
       try {
         const { saveUser, findUser } = require('./plan API/services/userService');
         const pu = await findUser(mobile);
         if (pu) {
-          pu.remainingHits = 100;
-          pu.totalHits = (pu.totalHits || 0) + 100;
+          pu.remainingHits = trialPlanHits;
+          pu.totalHits = (pu.totalHits || 0) + trialPlanHits;
           await saveUser(pu);
         }
       } catch (e) {}
@@ -1469,6 +1476,20 @@ router.get('/api/admin/users', authRequired, adminRequired, async (req, res) => 
       if (s.ownerUserId) sessionMap.set(s.ownerUserId, s);
     }
 
+    let planUsersMap = new Map();
+    try {
+      const { getAllUsers } = require('./plan API/services/userService');
+      if (typeof getAllUsers === 'function') {
+        const pus = await getAllUsers();
+        if (Array.isArray(pus)) {
+          for (const pu of pus) {
+            if (pu.mobile) planUsersMap.set(String(pu.mobile), pu);
+            if (pu.id) planUsersMap.set(String(pu.id), pu);
+          }
+        }
+      }
+    } catch (e) {}
+
     const list = users.map(u => {
       const active = sessions?.get(u.userId);
       const dbS = sessionMap.get(u.userId);
@@ -1481,6 +1502,8 @@ router.get('/api/admin/users', authRequired, adminRequired, async (req, res) => 
       }
 
       const rawPhone = active?.connectedNumber || dbS?.phone || null;
+      const cleanMob = u.mobile ? String(u.mobile).replace(/\D/g, '').slice(-10) : '';
+      const planUser = planUsersMap.get(cleanMob) || planUsersMap.get(u.userId);
 
       return {
         userId: u.userId,
@@ -1488,7 +1511,18 @@ router.get('/api/admin/users', authRequired, adminRequired, async (req, res) => 
         name: u.name || u.username || 'User',
         mobile: u.mobile || '',
         role: u.role,
-        plan: u.plan || 'Standard',
+        plan: u.plan || '',
+        planExpiresAt: u.planExpiresAt || null,
+        dailyMessageCount: Number(u.dailyMessageCount || 0),
+        smsPlan: u.smsPlan || '',
+        smsPlanExpiresAt: u.smsPlanExpiresAt || null,
+        planApiPlan: u.planApiPlan || '',
+        planApiExpiresAt: u.planApiExpiresAt || null,
+        planApiHits: planUser ? (planUser.remainingHits !== undefined ? planUser.remainingHits : 0) : 0,
+        gstPlan: u.gstPlan || '',
+        gstPlanExpiresAt: u.gstPlanExpiresAt || null,
+        walletBalance: Number(u.walletBalance || 0),
+        usedDemos: Array.isArray(u.usedDemos) ? u.usedDemos : [],
         status: u.status || 'active',
         whatsappStatus: waStatus,
         whatsappPhone: rawPhone ? String(rawPhone).replace(/\D/g, '').slice(-10) : null,
@@ -1505,26 +1539,98 @@ router.get('/api/admin/users', authRequired, adminRequired, async (req, res) => 
   }
 });
 
-// 2. Update user profile (name, mobile, plan, role, status)
+// 2. Update user profile (name, mobile, plans, role, status)
 router.put('/api/admin/users/:userId', authRequired, adminRequired, async (req, res) => {
   try {
     if (String(req.params.userId || '').toUpperCase() === 'ADMIN') {
       return res.status(403).json({ success: false, message: 'Admin account cannot be managed via user endpoints.' });
     }
-    const { name, mobile, plan, role, status } = req.body || {};
+    const { 
+      name, mobile, plan, planExpiresAt, 
+      smsPlan, smsPlanExpiresAt, 
+      planApiPlan, planApiExpiresAt, planApiHits,
+      gstPlan, gstPlanExpiresAt, walletBalance,
+      role, status 
+    } = req.body || {};
     const user = await User.findOne({ userId: req.params.userId, role: { $ne: 'admin' } });
     if (!user) return res.status(404).json({ success: false, message: 'यूजर नहीं मिला।' });
 
     if (name !== undefined) user.name = String(name).trim();
     if (mobile !== undefined) user.mobile = String(mobile).replace(/\D/g, '').slice(-10);
+    
+    // WhatsApp Plan
     if (plan !== undefined) {
       user.plan = String(plan).trim();
-      const planDoc = await Plan.findOne({ name: new RegExp(`^${user.plan}$`, 'i') });
-      const validityDays = planDoc?.validityDays || 30;
-      const expiresDate = new Date();
-      expiresDate.setDate(expiresDate.getDate() + validityDays);
-      user.planExpiresAt = expiresDate;
+      if (planExpiresAt) {
+        user.planExpiresAt = new Date(planExpiresAt);
+      } else if (user.plan) {
+        const planDoc = await Plan.findOne({ name: new RegExp(`^${user.plan}$`, 'i') });
+        const validityDays = planDoc?.validityDays || 30;
+        const expiresDate = new Date();
+        expiresDate.setDate(expiresDate.getDate() + validityDays);
+        user.planExpiresAt = expiresDate;
+      }
     }
+    if (planExpiresAt !== undefined && plan === undefined) {
+      user.planExpiresAt = planExpiresAt ? new Date(planExpiresAt) : null;
+    }
+
+    // SMS Plan
+    if (smsPlan !== undefined) {
+      user.smsPlan = String(smsPlan).trim();
+      if (smsPlanExpiresAt) {
+        user.smsPlanExpiresAt = new Date(smsPlanExpiresAt);
+      } else if (user.smsPlan && !user.smsPlanExpiresAt) {
+        const exp = new Date(); exp.setDate(exp.getDate() + 30);
+        user.smsPlanExpiresAt = exp;
+      }
+    }
+    if (smsPlanExpiresAt !== undefined && smsPlan === undefined) {
+      user.smsPlanExpiresAt = smsPlanExpiresAt ? new Date(smsPlanExpiresAt) : null;
+    }
+
+    // Plan API Plan & Hits
+    if (planApiPlan !== undefined) {
+      user.planApiPlan = String(planApiPlan).trim();
+      if (planApiExpiresAt) {
+        user.planApiExpiresAt = new Date(planApiExpiresAt);
+      } else if (user.planApiPlan && !user.planApiExpiresAt) {
+        const exp = new Date(); exp.setDate(exp.getDate() + 30);
+        user.planApiExpiresAt = exp;
+      }
+    }
+    if (planApiExpiresAt !== undefined && planApiPlan === undefined) {
+      user.planApiExpiresAt = planApiExpiresAt ? new Date(planApiExpiresAt) : null;
+    }
+    if (planApiHits !== undefined) {
+      try {
+        const { saveUser, findUser } = require('./plan API/services/userService');
+        const cleanMob = user.mobile || user.username;
+        const pu = await findUser(cleanMob);
+        if (pu) {
+          pu.remainingHits = Math.max(0, parseInt(planApiHits, 10) || 0);
+          await saveUser(pu);
+        }
+      } catch (e) {}
+    }
+
+    // GST Plan & Wallet Balance
+    if (gstPlan !== undefined) {
+      user.gstPlan = String(gstPlan).trim();
+      if (gstPlanExpiresAt) {
+        user.gstPlanExpiresAt = new Date(gstPlanExpiresAt);
+      } else if (user.gstPlan && !user.gstPlanExpiresAt) {
+        const exp = new Date(); exp.setDate(exp.getDate() + 30);
+        user.gstPlanExpiresAt = exp;
+      }
+    }
+    if (gstPlanExpiresAt !== undefined && gstPlan === undefined) {
+      user.gstPlanExpiresAt = gstPlanExpiresAt ? new Date(gstPlanExpiresAt) : null;
+    }
+    if (walletBalance !== undefined) {
+      user.walletBalance = Math.max(0, parseFloat(walletBalance) || 0);
+    }
+
     if (role && ['admin', 'user'].includes(role)) user.role = role;
     if (status && ['active', 'inactive', 'blocked'].includes(status)) {
       user.status = status;
@@ -2900,34 +3006,43 @@ router.post(['/api/user/activate-demo', '/api/services/activate-demo'], authRequ
     }
 
     const demoSet = await getDemoSettings();
-    const demoDays = Math.max(1, parseInt(demoSet.demoDays, 10) || 7);
-    const expiresDate = new Date();
-    expiresDate.setDate(expiresDate.getDate() + demoDays);
+    let demoDays = 7;
+    let expiresDate = new Date();
 
     if (normService === 'whatsapp') {
-      user.plan = demoSet.planName || 'Demo Plan';
+      demoDays = Math.max(1, parseInt(demoSet.whatsapp?.demoDays || demoSet.demoDays, 10) || 7);
+      expiresDate.setDate(expiresDate.getDate() + demoDays);
+      user.plan = demoSet.whatsapp?.planName || demoSet.planName || 'Demo Plan';
       user.planExpiresAt = expiresDate;
     } else if (normService === 'sms') {
-      user.smsPlan = 'SMS Demo Plan';
+      demoDays = Math.max(1, parseInt(demoSet.sms?.demoDays, 10) || 7);
+      expiresDate.setDate(expiresDate.getDate() + demoDays);
+      user.smsPlan = demoSet.sms?.planName || 'SMS Demo Plan';
       user.smsPlanExpiresAt = expiresDate;
     } else if (normService === 'plan') {
-      user.planApiPlan = 'Plan API Demo';
+      demoDays = Math.max(1, parseInt(demoSet.plan?.demoDays, 10) || 7);
+      expiresDate.setDate(expiresDate.getDate() + demoDays);
+      user.planApiPlan = demoSet.plan?.planName || 'Plan API Demo';
       user.planApiExpiresAt = expiresDate;
       try {
         const { saveUser, findUser } = require('./plan API/services/userService');
         const cleanMobile = user.mobile || user.username;
         const pu = await findUser(cleanMobile);
         if (pu) {
-          pu.remainingHits = 100;
-          pu.totalHits = (pu.totalHits || 0) + 100;
+          const trialHits = demoSet.plan?.hits !== undefined ? demoSet.plan.hits : 100;
+          pu.remainingHits = trialHits;
+          pu.totalHits = (pu.totalHits || 0) + trialHits;
           await saveUser(pu);
         }
       } catch (e) {}
     } else if (normService === 'gst') {
-      user.gstPlan = 'GST Demo';
+      demoDays = Math.max(1, parseInt(demoSet.gst?.demoDays, 10) || 7);
+      expiresDate.setDate(expiresDate.getDate() + demoDays);
+      user.gstPlan = demoSet.gst?.planName || 'GST Demo';
       user.gstPlanExpiresAt = expiresDate;
-      if (Number(user.walletBalance || 0) < 10) {
-        user.walletBalance = Number(user.walletBalance || 0) + 20;
+      const trialBal = demoSet.gst?.trialBalance !== undefined ? demoSet.gst.trialBalance : 20;
+      if (Number(user.walletBalance || 0) < trialBal) {
+        user.walletBalance = Number(user.walletBalance || 0) + trialBal;
       }
     }
 
@@ -4318,7 +4433,7 @@ router.post('/api/settings/wa-queue', authRequired, adminRequired, async (req, r
   }
 });
 
-// 22. Admin: Get/Save Demo Plan & Trial Validity Settings (डेमो सेटिंग)
+// 22. Admin: Get/Save Demo Plan & Trial Validity Settings (डेमो सेटिंग - All Services)
 const DEMO_SETTINGS_FILE = path.join(__dirname, 'demo_settings.json');
 function getDemoSettingsFile() {
   try {
@@ -4326,7 +4441,16 @@ function getDemoSettingsFile() {
       return JSON.parse(fs.readFileSync(DEMO_SETTINGS_FILE, 'utf-8') || '{}');
     }
   } catch (e) {}
-  return { enabled: true, demoDays: 7, planName: 'Demo Plan', dailyLimit: '100/Day' };
+  return {
+    enabled: true,
+    demoDays: 7,
+    planName: 'Demo Plan',
+    dailyLimit: '100/Day',
+    whatsapp: { enabled: true, demoDays: 7, planName: 'Demo Plan', dailyLimit: '100/Day' },
+    sms: { enabled: true, demoDays: 7, planName: 'SMS Demo Plan', dailyLimit: '50/Day' },
+    plan: { enabled: true, demoDays: 7, planName: 'Plan API Demo', hits: 100 },
+    gst: { enabled: true, demoDays: 7, planName: 'GST Demo', trialBalance: 20 }
+  };
 }
 function saveDemoSettingsFile(data) {
   try { fs.writeFileSync(DEMO_SETTINGS_FILE, JSON.stringify(data, null, 2), 'utf-8'); } catch (e) {}
@@ -4334,11 +4458,47 @@ function saveDemoSettingsFile(data) {
 
 async function getDemoSettings() {
   const data = await getSettingWithFallback('demo_setting', getDemoSettingsFile);
-  const demoDays = Math.max(1, parseInt(data?.demoDays, 10) || 7);
-  const enabled = data?.enabled !== false;
-  const planName = String(data?.planName || 'Demo Plan').trim();
-  const dailyLimit = String(data?.dailyLimit || '100/Day').trim();
-  return { enabled, demoDays, planName, dailyLimit };
+  const wa = data?.whatsapp || {};
+  const sms = data?.sms || {};
+  const plan = data?.plan || {};
+  const gst = data?.gst || {};
+
+  const topDemoDays = Math.max(1, parseInt(data?.demoDays, 10) || 7);
+  const topPlanName = String(data?.planName || 'Demo Plan').trim();
+  const topDailyLimit = String(data?.dailyLimit || '100/Day').trim();
+  const topEnabled = data?.enabled !== false;
+
+  return {
+    whatsapp: {
+      enabled: wa.enabled !== false,
+      demoDays: Math.max(1, parseInt(wa.demoDays || topDemoDays, 10) || 7),
+      planName: String(wa.planName || topPlanName || 'Demo Plan').trim(),
+      dailyLimit: String(wa.dailyLimit || topDailyLimit || '100/Day').trim()
+    },
+    sms: {
+      enabled: sms.enabled !== false,
+      demoDays: Math.max(1, parseInt(sms.demoDays || topDemoDays, 10) || 7),
+      planName: String(sms.planName || 'SMS Demo Plan').trim(),
+      dailyLimit: String(sms.dailyLimit || '50/Day').trim()
+    },
+    plan: {
+      enabled: plan.enabled !== false,
+      demoDays: Math.max(1, parseInt(plan.demoDays || topDemoDays, 10) || 7),
+      planName: String(plan.planName || 'Plan API Demo').trim(),
+      hits: Math.max(0, parseInt(plan.hits !== undefined ? plan.hits : 100, 10))
+    },
+    gst: {
+      enabled: gst.enabled !== false,
+      demoDays: Math.max(1, parseInt(gst.demoDays || topDemoDays, 10) || 7),
+      planName: String(gst.planName || 'GST Demo').trim(),
+      trialBalance: Math.max(0, parseFloat(gst.trialBalance !== undefined ? gst.trialBalance : 20))
+    },
+    // Top-level compatibility fields
+    enabled: topEnabled,
+    demoDays: topDemoDays,
+    planName: topPlanName,
+    dailyLimit: topDailyLimit
+  };
 }
 
 router.get('/api/settings/demo', authRequired, adminRequired, async (req, res) => {
@@ -4352,15 +4512,55 @@ router.get('/api/settings/demo', authRequired, adminRequired, async (req, res) =
 
 router.post('/api/settings/demo', authRequired, adminRequired, async (req, res) => {
   try {
-    const demoDays = Math.max(1, parseInt(req.body.demoDays, 10) || 7);
-    const enabled = req.body.enabled !== false;
-    const planName = String(req.body.planName || 'Demo Plan').trim();
-    const dailyLimit = String(req.body.dailyLimit || '100/Day').trim();
+    const wa = req.body.whatsapp || {};
+    const sms = req.body.sms || {};
+    const plan = req.body.plan || {};
+    const gst = req.body.gst || {};
 
-    const data = { demoDays, enabled, planName, dailyLimit, updatedAt: new Date().toISOString() };
+    const whatsappData = {
+      enabled: wa.enabled !== false,
+      demoDays: Math.max(1, parseInt(wa.demoDays || req.body.demoDays, 10) || 7),
+      planName: String(wa.planName || req.body.planName || 'Demo Plan').trim(),
+      dailyLimit: String(wa.dailyLimit || req.body.dailyLimit || '100/Day').trim()
+    };
+
+    const smsData = {
+      enabled: sms.enabled !== false,
+      demoDays: Math.max(1, parseInt(sms.demoDays || whatsappData.demoDays, 10) || 7),
+      planName: String(sms.planName || 'SMS Demo Plan').trim(),
+      dailyLimit: String(sms.dailyLimit || '50/Day').trim()
+    };
+
+    const planData = {
+      enabled: plan.enabled !== false,
+      demoDays: Math.max(1, parseInt(plan.demoDays || whatsappData.demoDays, 10) || 7),
+      planName: String(plan.planName || 'Plan API Demo').trim(),
+      hits: Math.max(0, parseInt(plan.hits !== undefined ? plan.hits : 100, 10))
+    };
+
+    const gstData = {
+      enabled: gst.enabled !== false,
+      demoDays: Math.max(1, parseInt(gst.demoDays || whatsappData.demoDays, 10) || 7),
+      planName: String(gst.planName || 'GST Demo').trim(),
+      trialBalance: Math.max(0, parseFloat(gst.trialBalance !== undefined ? gst.trialBalance : 20))
+    };
+
+    const data = {
+      whatsapp: whatsappData,
+      sms: smsData,
+      plan: planData,
+      gst: gstData,
+      // Top-level compatibility
+      enabled: whatsappData.enabled,
+      demoDays: whatsappData.demoDays,
+      planName: whatsappData.planName,
+      dailyLimit: whatsappData.dailyLimit,
+      updatedAt: new Date().toISOString()
+    };
+
     await saveSettingToDbAndFile('demo_setting', data, saveDemoSettingsFile);
 
-    res.json({ success: true, message: 'Demo plan settings saved successfully!', settings: data, data });
+    res.json({ success: true, message: 'सभी 4 सर्विसेज की डेमो सेटिंग्स सफलतापूर्वक सेव हो गईं!', settings: data, data });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

@@ -1768,12 +1768,12 @@ function SystemTab({ notify }) {
   const [systemInfo, setSystemInfo] = useState(null);
   const [pinging, setPinging] = useState(false);
 
-  // Demo Plan Settings State
+  // Demo Plan Settings State (All 4 Services)
   const [demoForm, setDemoForm] = useState({
-    demoDays: 7,
-    planName: 'Demo Plan',
-    dailyLimit: '100/Day',
-    enabled: true
+    whatsapp: { demoDays: 7, planName: 'Demo Plan', dailyLimit: '100/Day', enabled: true },
+    sms: { demoDays: 7, planName: 'SMS Demo Plan', dailyLimit: '50/Day', enabled: true },
+    plan: { demoDays: 7, planName: 'Plan API Demo', hits: 100, enabled: true },
+    gst: { demoDays: 7, planName: 'GST Demo', trialBalance: 20, enabled: true }
   });
   const [savingDemo, setSavingDemo] = useState(false);
 
@@ -1782,11 +1782,32 @@ function SystemTab({ notify }) {
     apiGet('/api/admin/system-info').then(r => setSystemInfo(r?.info)).catch(() => {});
     apiGet('/api/settings/demo').then(r => {
       if (r?.settings) {
+        const s = r.settings;
         setDemoForm({
-          demoDays: r.settings.demoDays || 7,
-          planName: r.settings.planName || 'Demo Plan',
-          dailyLimit: r.settings.dailyLimit || '100/Day',
-          enabled: r.settings.enabled !== false
+          whatsapp: {
+            demoDays: s.whatsapp?.demoDays || s.demoDays || 7,
+            planName: s.whatsapp?.planName || s.planName || 'Demo Plan',
+            dailyLimit: s.whatsapp?.dailyLimit || s.dailyLimit || '100/Day',
+            enabled: s.whatsapp?.enabled !== false
+          },
+          sms: {
+            demoDays: s.sms?.demoDays || 7,
+            planName: s.sms?.planName || 'SMS Demo Plan',
+            dailyLimit: s.sms?.dailyLimit || '50/Day',
+            enabled: s.sms?.enabled !== false
+          },
+          plan: {
+            demoDays: s.plan?.demoDays || 7,
+            planName: s.plan?.planName || 'Plan API Demo',
+            hits: s.plan?.hits !== undefined ? s.plan.hits : 100,
+            enabled: s.plan?.enabled !== false
+          },
+          gst: {
+            demoDays: s.gst?.demoDays || 7,
+            planName: s.gst?.planName || 'GST Demo',
+            trialBalance: s.gst?.trialBalance !== undefined ? s.gst.trialBalance : 20,
+            enabled: s.gst?.enabled !== false
+          }
         });
       }
     }).catch(() => {});
@@ -1815,14 +1836,9 @@ function SystemTab({ notify }) {
     e?.preventDefault();
     setSavingDemo(true);
     try {
-      const res = await apiPost('/api/settings/demo', {
-        demoDays: Number(demoForm.demoDays) || 7,
-        planName: demoForm.planName || 'Demo Plan',
-        dailyLimit: demoForm.dailyLimit || '100/Day',
-        enabled: Boolean(demoForm.enabled)
-      });
+      const res = await apiPost('/api/settings/demo', demoForm);
       if (res.success) {
-        notify('Demo Plan Settings (डेमो सेटिंग) सफलतापूर्वक सेव हो गईं!', 'success');
+        notify('सभी 4 सर्विसेज की Demo Settings (डेमो सेटिंग्स) सफलतापूर्वक सेव हो गईं!', 'success');
       } else {
         notify(res.message || 'Save failed', 'error');
       }
@@ -1835,64 +1851,206 @@ function SystemTab({ notify }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Demo Plan & Trial Validity Setting Card */}
+      {/* Multi-Service Demo Plan & Trial Validity Setting Card */}
       <article className="card settings-form">
         <div className="scard-head">
           <div>
-            <h3>🎁 Demo Plan &amp; Trial Validity Setting (डेमो सेटिंग)</h3>
-            <p>नए साइनअप करने वाले यूज़र्स को बाय-डिफ़ॉल्ट कितने दिन (Validity Days) का डेमो प्लान मिलेगा यह यहाँ सेट करें।</p>
+            <h3>🎁 All Services Demo Plan &amp; Trial Settings (सभी 4 सर्विसेज की डेमो सेटिंग)</h3>
+            <p>नए साइनअप यूज़र्स और डैशबोर्ड से डेमो एक्टिवेट करने वाले यूज़र्स के लिए प्रत्येक सर्विस के अलग-अलग डेमो दिन और लिमिट सेट करें।</p>
           </div>
           <button 
             className="btn primary" 
             onClick={handleSaveDemoSettings} 
             disabled={savingDemo}
-            style={{ height: 38, padding: '0 16px' }}
+            style={{ height: 38, padding: '0 18px', fontWeight: 700 }}
           >
-            {savingDemo ? 'Saving…' : 'Save Demo Setting'}
+            {savingDemo ? 'Saving…' : '💾 Save All Demo Settings'}
           </button>
         </div>
-        <div className="card-body">
-          <div className="fields">
-            <div className="field">
-              <label>DEMO VALIDITY (DAYS / कितने दिन का डेमो मिलेगा)</label>
-              <SInput 
-                type="number" 
-                min="1" 
-                max="365" 
-                value={demoForm.demoDays} 
-                onChange={v => setDemoForm(f => ({ ...f, demoDays: v }))} 
-                placeholder="7" 
-              />
-              <small style={{ color: '#64748b', fontSize: 12, marginTop: 4, display: 'block' }}>
-                जैसे: 7 दिन, 3 दिन, या 15 दिन। इस अवधि के बाद यूज़र का डेमो प्लान Expire हो जाएगा।
-              </small>
-            </div>
-            <div className="field">
-              <label>DEMO PLAN NAME (प्लान का नाम)</label>
-              <SInput 
-                value={demoForm.planName} 
-                onChange={v => setDemoForm(f => ({ ...f, planName: v }))} 
-                placeholder="Demo Plan" 
-              />
-            </div>
-            <div className="field">
-              <label>DAILY MESSAGE LIMIT (दैनिक मैसेज सीमा)</label>
-              <SInput 
-                value={demoForm.dailyLimit} 
-                onChange={v => setDemoForm(f => ({ ...f, dailyLimit: v }))} 
-                placeholder="100/Day" 
-              />
-            </div>
-            <div className="field">
-              <label>DEMO STATUS</label>
+        <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* 1. WhatsApp Automation Demo Settings */}
+          <div style={{ background: '#f0fdf4', border: '1.5px solid #bbf7d0', borderRadius: 12, padding: '16px 18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 20 }}>💬</span>
+                <strong style={{ fontSize: 14.5, color: '#166534' }}>WhatsApp Automation Demo</strong>
+              </div>
               <select 
                 className="select sinput" 
-                value={demoForm.enabled ? 'active' : 'inactive'} 
-                onChange={e => setDemoForm(f => ({ ...f, enabled: e.target.value === 'active' }))}
+                style={{ width: 'auto', minWidth: 110, height: 32, padding: '2px 8px', fontSize: 12 }}
+                value={demoForm.whatsapp.enabled ? 'active' : 'inactive'} 
+                onChange={e => setDemoForm(f => ({ ...f, whatsapp: { ...f.whatsapp, enabled: e.target.value === 'active' } }))}
               >
-                <option value="active">Active (सभी नए Signup यूज़र्स को स्वतः डेमो प्लान दें)</option>
-                <option value="inactive">Disabled</option>
+                <option value="active">🟢 Active</option>
+                <option value="inactive">⚪ Disabled</option>
               </select>
+            </div>
+            <div className="fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>VALIDITY (DAYS / कितने दिन)</label>
+                <SInput 
+                  type="number" min="1" max="365" 
+                  value={demoForm.whatsapp.demoDays} 
+                  onChange={v => setDemoForm(f => ({ ...f, whatsapp: { ...f.whatsapp, demoDays: v } }))} 
+                  placeholder="7" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>PLAN NAME (प्लान नाम)</label>
+                <SInput 
+                  value={demoForm.whatsapp.planName} 
+                  onChange={v => setDemoForm(f => ({ ...f, whatsapp: { ...f.whatsapp, planName: v } }))} 
+                  placeholder="Demo Plan" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>DAILY MSG LIMIT (दैनिक मैसेज)</label>
+                <SInput 
+                  value={demoForm.whatsapp.dailyLimit} 
+                  onChange={v => setDemoForm(f => ({ ...f, whatsapp: { ...f.whatsapp, dailyLimit: v } }))} 
+                  placeholder="100/Day" 
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Mobile SMS Gateway Demo Settings */}
+          <div style={{ background: '#f0f9ff', border: '1.5px solid #bae6fd', borderRadius: 12, padding: '16px 18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 20 }}>📱</span>
+                <strong style={{ fontSize: 14.5, color: '#0369a1' }}>Mobile SMS Gateway Demo</strong>
+              </div>
+              <select 
+                className="select sinput" 
+                style={{ width: 'auto', minWidth: 110, height: 32, padding: '2px 8px', fontSize: 12 }}
+                value={demoForm.sms.enabled ? 'active' : 'inactive'} 
+                onChange={e => setDemoForm(f => ({ ...f, sms: { ...f.sms, enabled: e.target.value === 'active' } }))}
+              >
+                <option value="active">🟢 Active</option>
+                <option value="inactive">⚪ Disabled</option>
+              </select>
+            </div>
+            <div className="fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>VALIDITY (DAYS / कितने दिन)</label>
+                <SInput 
+                  type="number" min="1" max="365" 
+                  value={demoForm.sms.demoDays} 
+                  onChange={v => setDemoForm(f => ({ ...f, sms: { ...f.sms, demoDays: v } }))} 
+                  placeholder="7" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>PLAN NAME (प्लान नाम)</label>
+                <SInput 
+                  value={demoForm.sms.planName} 
+                  onChange={v => setDemoForm(f => ({ ...f, sms: { ...f.sms, planName: v } }))} 
+                  placeholder="SMS Demo Plan" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>DAILY SMS LIMIT (दैनिक एसएमएस)</label>
+                <SInput 
+                  value={demoForm.sms.dailyLimit} 
+                  onChange={v => setDemoForm(f => ({ ...f, sms: { ...f.sms, dailyLimit: v } }))} 
+                  placeholder="50/Day" 
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Plan API Demo Settings */}
+          <div style={{ background: '#fffbeb', border: '1.5px solid #fde68a', borderRadius: 12, padding: '16px 18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 20 }}>⚡</span>
+                <strong style={{ fontSize: 14.5, color: '#b45309' }}>Plan API (Recharge &amp; Operator Lookup) Demo</strong>
+              </div>
+              <select 
+                className="select sinput" 
+                style={{ width: 'auto', minWidth: 110, height: 32, padding: '2px 8px', fontSize: 12 }}
+                value={demoForm.plan.enabled ? 'active' : 'inactive'} 
+                onChange={e => setDemoForm(f => ({ ...f, plan: { ...f.plan, enabled: e.target.value === 'active' } }))}
+              >
+                <option value="active">🟢 Active</option>
+                <option value="inactive">⚪ Disabled</option>
+              </select>
+            </div>
+            <div className="fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>VALIDITY (DAYS / कितने दिन)</label>
+                <SInput 
+                  type="number" min="1" max="365" 
+                  value={demoForm.plan.demoDays} 
+                  onChange={v => setDemoForm(f => ({ ...f, plan: { ...f.plan, demoDays: v } }))} 
+                  placeholder="7" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>PLAN NAME (प्लान नाम)</label>
+                <SInput 
+                  value={demoForm.plan.planName} 
+                  onChange={v => setDemoForm(f => ({ ...f, plan: { ...f.plan, planName: v } }))} 
+                  placeholder="Plan API Demo" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>FREE TEST HITS (फ्री ट्रायल हिट्स)</label>
+                <SInput 
+                  type="number" min="0" 
+                  value={demoForm.plan.hits} 
+                  onChange={v => setDemoForm(f => ({ ...f, plan: { ...f.plan, hits: v } }))} 
+                  placeholder="100" 
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 4. GST+ Verification Demo Settings */}
+          <div style={{ background: '#faf5ff', border: '1.5px solid #e9d5ff', borderRadius: 12, padding: '16px 18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 20 }}>🏛️</span>
+                <strong style={{ fontSize: 14.5, color: '#6b21a8' }}>GST+ Verification Demo</strong>
+              </div>
+              <select 
+                className="select sinput" 
+                style={{ width: 'auto', minWidth: 110, height: 32, padding: '2px 8px', fontSize: 12 }}
+                value={demoForm.gst.enabled ? 'active' : 'inactive'} 
+                onChange={e => setDemoForm(f => ({ ...f, gst: { ...f.gst, enabled: e.target.value === 'active' } }))}
+              >
+                <option value="active">🟢 Active</option>
+                <option value="inactive">⚪ Disabled</option>
+              </select>
+            </div>
+            <div className="fields" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>VALIDITY (DAYS / कितने दिन)</label>
+                <SInput 
+                  type="number" min="1" max="365" 
+                  value={demoForm.gst.demoDays} 
+                  onChange={v => setDemoForm(f => ({ ...f, gst: { ...f.gst, demoDays: v } }))} 
+                  placeholder="7" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>PLAN NAME (प्लान नाम)</label>
+                <SInput 
+                  value={demoForm.gst.planName} 
+                  onChange={v => setDemoForm(f => ({ ...f, gst: { ...f.gst, planName: v } }))} 
+                  placeholder="GST Demo" 
+                />
+              </div>
+              <div className="field">
+                <label style={{ fontSize: 11.5 }}>TRIAL WALLET BALANCE (₹ ट्रायल बैलेंस)</label>
+                <SInput 
+                  type="number" min="0" step="1" 
+                  value={demoForm.gst.trialBalance} 
+                  onChange={v => setDemoForm(f => ({ ...f, gst: { ...f.gst, trialBalance: v } }))} 
+                  placeholder="20" 
+                />
+              </div>
             </div>
           </div>
         </div>
