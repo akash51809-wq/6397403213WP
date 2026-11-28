@@ -133,7 +133,19 @@ express.application.listen = function (...args) {
   return { close(callback) { if (typeof callback === 'function') callback(); } };
 };
 
-try { require('./index'); } finally { express.application.listen = originalListen; }
+let indexModule = null;
+try { 
+  indexModule = require('./index'); 
+} finally { 
+  express.application.listen = originalListen; 
+}
+
+if (!botApp && indexModule) {
+  botApp = indexModule.app || (typeof indexModule === 'function' ? indexModule : null);
+  if (!botStartup && typeof indexModule.startBot === 'function') {
+    botStartup = indexModule.startBot;
+  }
+}
 if (!botApp) throw new Error('WhatsApp backend app could not be loaded from index.js');
 
 const app = express();

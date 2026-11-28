@@ -18,6 +18,7 @@ const {
     adminRequired, 
     getUserPlanFeatures, 
     checkAndIncrementDailyUsage,
+    getTodayDateIST,
     CONFIG_ADMIN_PHONE, 
     CONFIG_ADMIN_DEFAULT_USER_ID 
 } = require('./auth');
@@ -2204,7 +2205,12 @@ app.get('/api/dashboard/stats', authRequired, async (req, res) => {
         } catch {}
 
         // 2. Messages Today: total sent count today from DB
-        const today = getTodayDateIST(); // YYYY-MM-DD
+        let today = '2026-11-28';
+        try {
+            today = typeof getTodayDateIST === 'function' ? getTodayDateIST() : new Date().toISOString().slice(0, 10);
+        } catch {
+            today = new Date().toISOString().slice(0, 10);
+        }
         let todayCount = 0;
         let scheduledCount = 0;
         let savedContacts = 0;
