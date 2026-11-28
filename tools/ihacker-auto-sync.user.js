@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         iHacker Cookie Auto-Sync Helper
 // @namespace    https://services.easyrechargesolution.com/
-// @version      1.4
+// @version      1.5
 // @description  Automatically syncs active iHacker verified session cookie to WhatsApp Automation Server
 // @author       WhatsApp Automation
 // @match        *://*.ihacker.in/*
@@ -46,7 +46,6 @@
     function syncCookieToServer(cookieVal) {
         if (!cookieVal) return;
         console.log('[iHacker Sync] Pushing cookie to server:', cookieVal);
-        showNotification('Syncing: ' + cookieVal.slice(0, 8) + '...', '#d97706');
 
         GM_xmlhttpRequest({
             method: 'POST',
@@ -56,7 +55,7 @@
                 'x-sync-key': SYNC_KEY
             },
             data: JSON.stringify({
-                cookie: 'IHKPHONE=' + cookieVal
+                cookie: cookieVal
             }),
             onload: function(response) {
                 console.log('[iHacker Sync] Server response:', response.responseText);
@@ -80,18 +79,15 @@
         if (typeof GM_cookie === 'undefined' || typeof GM_cookie.list !== 'function') {
             return cb(null, 'No GM_cookie API');
         }
-        // Attempt 1: location.href
         try {
             GM_cookie.list({ url: location.href }, function(cookies, err) {
                 if (!err && Array.isArray(cookies) && cookies.length > 0) {
                     return cb(cookies);
                 }
-                // Attempt 2: domain
                 GM_cookie.list({ domain: 'ihacker.in' }, function(c2, err2) {
                     if (!err2 && Array.isArray(c2) && c2.length > 0) {
                         return cb(c2);
                     }
-                    // Attempt 3: blank
                     GM_cookie.list({}, function(c3, err3) {
                         if (!err3 && Array.isArray(c3) && c3.length > 0) {
                             return cb(c3);
@@ -106,47 +102,40 @@
     }
 
     function checkAndSync(isManual) {
-        // 1. Try GM_cookie (bypasses HttpOnly)
         tryGmCookie(function(cookies, gmErr) {
-            if (cookies && Array.isArray(cookies)) {
-                for (let c of cookies) {
-                    if (c.name === 'IHKPHONE' || (c.name && c.name.toLowerCase().includes('phone'))) {
-                        if (c.value && c.value !== lastSyncedCookie) {
-                            lastSyncedCookie = c.value;
-                            syncCookieToServer(c.value);
-                            return;
-                        }
-                    }
-                }
-                for (let c of cookies) {
-                    if (c.value && /^[a-f0-9]{32}$/i.test(c.value)) {
-                        if (c.value !== lastSyncedCookie) {
-                            lastSyncedCookie = c.value;
-                            syncCookieToServer(c.value);
-                            return;
-                        }
-                    }
+            if (cookies && Array.isArray(cookies) && cookies.length > 0) {
+                const cookieString = cookies.map(c => c.name + '=' + c.value).join('; ');
+                const names = cookies.map(c => c.name).join(', ');
+
+                if (cookieString !== lastSyncedCookie) {
+                    lastSyncedCookie = cookieString;
+                    showNotification('Syncing: ' + names + '...', '#d97706');
+                    syncCookieToServer(cookieString);
+                    return;
+                } else {
+                    showNotification('Cookie Synced to Server ✓', '#16a34a');
+                    return;
                 }
             }
 
-            // 2. Fallback to document.cookie
+            // Fallback to document.cookie
             const rawDoc = document.cookie || '';
-            const match = rawDoc.match('(^|;) ?IHKPHONE=([^;]*)(;|$)') || rawDoc.match(/([a-f0-9]{32})/i);
-            const val = match ? (match[2] || match[1]) : null;
-            if (val && val !== lastSyncedCookie) {
-                lastSyncedCookie = val;
-                syncCookieToServer(val);
-                return;
+            if (rawDoc && rawDoc.length > 2) {
+                if (rawDoc !== lastSyncedCookie) {
+                    lastSyncedCookie = rawDoc;
+                    showNotification('Syncing doc.cookie...', '#d97706');
+                    syncCookieToServer(rawDoc);
+                    return;
+                }
             }
 
             if (isManual) {
-                const count = cookies ? cookies.length : 0;
-                showNotification('Cookies found: ' + count + ' (Tap again)', '#6366f1');
+                showNotification('No cookies found (Tap to retry)', '#6366f1');
             }
         });
     }
 
-    // Hook fetch in unsafeWindow (main page context)
+    // Hook fetch in unsafeWindow
     if (targetWin && typeof targetWin.fetch === 'function') {
         const rawFetch = targetWin.fetch;
         targetWin.fetch = async function(...args) {
@@ -157,14 +146,14 @@
         };
     }
 
-    // Immediate notification
+    // Initial check
     showNotification('Auto-Sync Active (Tap to Sync)', '#0284c7');
     checkAndSync(false);
 
-    // Continuous watch every 3 seconds
-    setInterval(() => checkAndSync(false), 3000);
+    // Watch every 2 seconds
+    setInterval(() => checkAndSync(false), 2000);
 
-    // Auto-refresh tab every 12 minutes to keep Turnstile session permanently warm
+    // Auto-refresh tab every 12 minutes
     setInterval(() => {
         location.reload();
     }, 12 * 60 * 1000);

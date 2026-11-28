@@ -507,7 +507,7 @@ router.post(['/api/settings/ihacker', '/api/admin/ihacker', '/api/sync/ihacker-c
   const rawCookie = req.body.cookie || req.body.session || '';
   if (rawCookie) {
     const clean = String(rawCookie).trim();
-    const cookieStr = clean.startsWith('IHKPHONE=') ? clean : `IHKPHONE=${clean}`;
+    const cookieStr = clean.includes('=') ? clean : `IHKPHONE=${clean}`;
     setIhackerCookie(cookieStr);
   }
 
