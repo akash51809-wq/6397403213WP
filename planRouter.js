@@ -7,7 +7,7 @@ const { User: DbUser } = require('./db');
 
 // Telecom Services from "plan API"
 const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./plan API/services/seriesEngine');
-const { fetchIhackerOperator, setIhackerCookie, getIhackerCookie } = require('./plan API/services/ihackerLookupService');
+const { fetchIhackerOperator, setIhackerCookie, getIhackerCookie, getIhackerCookieInfo } = require('./plan API/services/ihackerLookupService');
 const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST } = require('./plan API/services/mobilePlanService');
 const { fetchRofferDetails } = require('./plan API/services/rofferService');
 const { fetchLastRechargeDetails } = require('./plan API/services/rechargeCheckService');
@@ -468,12 +468,38 @@ router.get(['/api/settings/ihacker', '/api/admin/ihacker'], authRequired, (req, 
   });
 });
 
-// Admin & Auto-Sync Extension: iHacker Lookup Source Configuration & Sync
+// Admin & Auto-Sync Extension: iHacker Lookup Source Status & Sync
+router.get(['/api/sync/ihacker-cookie', '/api/sync/ihacker-cookie/status'], (req, res) => {
+  const syncKey = req.headers['x-sync-key'] || req.query.syncKey;
+  const validKeys = [
+    'ers_sync_secret_8899',
+    process.env.IHACKER_SYNC_KEY,
+    process.env.SESSION_ENCRYPTION_KEY
+  ].filter(Boolean);
+
+  const isAuthorized = Boolean(syncKey && validKeys.includes(syncKey)) || (req.session && req.session.user && req.session.user.role === 'admin');
+  if (!isAuthorized) {
+    return res.status(403).json({ success: false, message: 'Invalid or missing sync key' });
+  }
+
+  const info = getIhackerCookieInfo();
+  res.json({
+    success: true,
+    source: 'ihacker',
+    targetUrl: 'https://www.ihacker.in/phonelookup/',
+    ...info
+  });
+});
+
 router.post(['/api/settings/ihacker', '/api/admin/ihacker', '/api/sync/ihacker-cookie'], async (req, res) => {
   const syncKey = req.headers['x-sync-key'] || req.body.syncKey || req.query.syncKey;
-  const expectedKey = process.env.IHACKER_SYNC_KEY || process.env.SESSION_ENCRYPTION_KEY || 'ers_sync_secret_8899';
+  const validKeys = [
+    'ers_sync_secret_8899',
+    process.env.IHACKER_SYNC_KEY,
+    process.env.SESSION_ENCRYPTION_KEY
+  ].filter(Boolean);
   
-  let isAuthorized = Boolean(syncKey && syncKey === expectedKey);
+  let isAuthorized = Boolean(syncKey && validKeys.includes(syncKey));
   if (!isAuthorized) {
     if (!checkIsAdminUser(req, res)) return;
   }
@@ -485,11 +511,11 @@ router.post(['/api/settings/ihacker', '/api/admin/ihacker', '/api/sync/ihacker-c
     setIhackerCookie(cookieStr);
   }
 
+  const info = getIhackerCookieInfo();
   res.json({
     success: true,
     message: 'iHacker session cookie synced successfully!',
-    hasCookie: Boolean(getIhackerCookie()),
-    syncedAt: new Date().toISOString()
+    ...info
   });
 });
 

@@ -5,15 +5,31 @@
  */
 
 const https = require('https');
+const fs = require('fs');
+const path = require('path');
 const logger = require('./logger');
 
 const IHACKER_HOST = 'www.ihacker.in';
 const IHACKER_API_PATH = '/phonelookup/api.php';
 const IHACKER_PAGE_URL = 'https://www.ihacker.in/phonelookup/';
+const COOKIE_CACHE_PATH = path.join(__dirname, '..', '..', 'ihacker_cookie.json');
 
 // In-memory cookie store for iHacker session (Microsecond in-memory access)
 let currentIhackerCookie = process.env.IHACKER_COOKIE || process.env.IHACKER_SESSION || '';
-let lastCookieCapturedAt = Date.now();
+let lastCookieCapturedAt = null;
+
+// Try loading persisted cookie on server start
+try {
+  if (fs.existsSync(COOKIE_CACHE_PATH)) {
+    const cached = JSON.parse(fs.readFileSync(COOKIE_CACHE_PATH, 'utf8'));
+    if (cached && cached.cookie) {
+      currentIhackerCookie = cached.cookie;
+      lastCookieCapturedAt = cached.updatedAt || Date.now();
+    }
+  }
+} catch (e) {
+  // Non-fatal cache read error
+}
 
 // Auto-capture set-cookie from response headers in microseconds (< 0.001 ms)
 function captureCookieFromHeaders(headers) {
@@ -78,7 +94,16 @@ const CIRCLE_ID_MAP = {
 function setIhackerCookie(cookie) {
   if (cookie && typeof cookie === 'string') {
     currentIhackerCookie = cookie.trim();
-    logger.info('iHacker session cookie updated successfully.');
+    lastCookieCapturedAt = Date.now();
+    try {
+      fs.writeFileSync(COOKIE_CACHE_PATH, JSON.stringify({
+        cookie: currentIhackerCookie,
+        updatedAt: lastCookieCapturedAt
+      }), 'utf8');
+    } catch (e) {
+      // Non-fatal cache write error
+    }
+    logger.info('iHacker session cookie updated successfully.', { length: currentIhackerCookie.length });
   }
 }
 
@@ -87,6 +112,17 @@ function setIhackerCookie(cookie) {
  */
 function getIhackerCookie() {
   return currentIhackerCookie;
+}
+
+/**
+ * Retrieve current iHacker cookie info
+ */
+function getIhackerCookieInfo() {
+  return {
+    hasCookie: Boolean(currentIhackerCookie),
+    cookieMasked: currentIhackerCookie ? (currentIhackerCookie.length > 15 ? currentIhackerCookie.slice(0, 10) + '...' + currentIhackerCookie.slice(-5) : '***') : '',
+    updatedAt: lastCookieCapturedAt ? new Date(lastCookieCapturedAt).toISOString() : null
+  };
 }
 
 /**
@@ -229,6 +265,7 @@ module.exports = {
   fetchIhackerOperator,
   setIhackerCookie,
   getIhackerCookie,
+  getIhackerCookieInfo,
   captureCookieFromHeaders,
   OP_ID_MAP,
   CIRCLE_ID_MAP
