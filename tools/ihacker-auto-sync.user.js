@@ -60,14 +60,36 @@
         setTimeout(() => { if (el) el.textContent = 'Auto-Sync Active (Server Connected)'; }, 3000);
     }
 
-    // Check cookie on page load
-    const cookie = getCookie('IHKPHONE');
-    if (cookie) {
-        syncCookieToServer(cookie);
+    let lastSyncedCookie = null;
+
+    function checkAndSync() {
+        const cookie = getCookie('IHKPHONE');
+        if (cookie && cookie !== lastSyncedCookie) {
+            lastSyncedCookie = cookie;
+            syncCookieToServer(cookie);
+        }
     }
 
-    // Auto-refresh tab every 14 minutes to keep Turnstile session permanently warm
+    // Hook fetch to detect instant verification response
+    if (typeof window.fetch === 'function') {
+        const rawFetch = window.fetch;
+        window.fetch = async function(...args) {
+            const res = await rawFetch.apply(this, args);
+            setTimeout(checkAndSync, 500);
+            setTimeout(checkAndSync, 1500);
+            return res;
+        };
+    }
+
+    // Immediate check & active badge
+    showNotification('Auto-Sync Active (Server Connected)');
+    checkAndSync();
+
+    // Watch every 2 seconds for fresh verified cookie
+    setInterval(checkAndSync, 2000);
+
+    // Auto-refresh tab every 12 minutes to keep Turnstile session permanently warm
     setInterval(() => {
         location.reload();
-    }, 14 * 60 * 1000);
+    }, 12 * 60 * 1000);
 })();
