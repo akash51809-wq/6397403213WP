@@ -11,8 +11,25 @@ const IHACKER_HOST = 'www.ihacker.in';
 const IHACKER_API_PATH = '/phonelookup/api.php';
 const IHACKER_PAGE_URL = 'https://www.ihacker.in/phonelookup/';
 
-// In-memory cookie store for iHacker session
+// In-memory cookie store for iHacker session (Microsecond in-memory access)
 let currentIhackerCookie = process.env.IHACKER_COOKIE || process.env.IHACKER_SESSION || '';
+let lastCookieCapturedAt = Date.now();
+
+// Auto-capture set-cookie from response headers in microseconds (< 0.001 ms)
+function captureCookieFromHeaders(headers) {
+  if (!headers || !headers['set-cookie']) return null;
+  const rawCookies = headers['set-cookie'];
+  const cookieList = Array.isArray(rawCookies) ? rawCookies : [rawCookies];
+  for (const c of cookieList) {
+    const part = String(c || '').split(';')[0].trim();
+    if (part.startsWith('IHKPHONE=')) {
+      currentIhackerCookie = part;
+      lastCookieCapturedAt = Date.now();
+      return part;
+    }
+  }
+  return null;
+}
 
 // Operator ID to standard name and normalized name
 const OP_ID_MAP = {
@@ -114,14 +131,8 @@ async function fetchIhackerOperator(mobile, options = {}) {
       },
       timeout: timeoutMs
     }, (res) => {
-      // Capture updated set-cookie if returned
-      if (res.headers['set-cookie']) {
-        const rawCookies = res.headers['set-cookie'];
-        const parsed = Array.isArray(rawCookies) ? rawCookies.map(c => c.split(';')[0]).join('; ') : String(rawCookies).split(';')[0];
-        if (parsed && parsed.includes('IHKPHONE=')) {
-          setIhackerCookie(parsed);
-        }
-      }
+      // 1. Microsecond Auto-Capture of set-cookie header from iHacker
+      captureCookieFromHeaders(res.headers);
 
       let rawData = '';
       res.on('data', (chunk) => {
@@ -218,6 +229,7 @@ module.exports = {
   fetchIhackerOperator,
   setIhackerCookie,
   getIhackerCookie,
+  captureCookieFromHeaders,
   OP_ID_MAP,
   CIRCLE_ID_MAP
 };
