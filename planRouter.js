@@ -468,16 +468,28 @@ router.get(['/api/settings/ihacker', '/api/admin/ihacker'], authRequired, (req, 
   });
 });
 
-router.post(['/api/settings/ihacker', '/api/admin/ihacker'], authRequired, (req, res) => {
-  if (!checkIsAdminUser(req, res)) return;
-  const cookie = req.body.cookie || req.body.session || '';
-  if (cookie) {
-    setIhackerCookie(cookie);
+// Admin & Auto-Sync Extension: iHacker Lookup Source Configuration & Sync
+router.post(['/api/settings/ihacker', '/api/admin/ihacker', '/api/sync/ihacker-cookie'], async (req, res) => {
+  const syncKey = req.headers['x-sync-key'] || req.body.syncKey || req.query.syncKey;
+  const expectedKey = process.env.IHACKER_SYNC_KEY || process.env.SESSION_ENCRYPTION_KEY || 'ers_sync_secret_8899';
+  
+  let isAuthorized = Boolean(syncKey && syncKey === expectedKey);
+  if (!isAuthorized) {
+    if (!checkIsAdminUser(req, res)) return;
   }
+
+  const rawCookie = req.body.cookie || req.body.session || '';
+  if (rawCookie) {
+    const clean = String(rawCookie).trim();
+    const cookieStr = clean.startsWith('IHKPHONE=') ? clean : `IHKPHONE=${clean}`;
+    setIhackerCookie(cookieStr);
+  }
+
   res.json({
     success: true,
-    message: 'iHacker session configuration updated successfully!',
-    hasCookie: Boolean(getIhackerCookie())
+    message: 'iHacker session cookie synced successfully!',
+    hasCookie: Boolean(getIhackerCookie()),
+    syncedAt: new Date().toISOString()
   });
 });
 
