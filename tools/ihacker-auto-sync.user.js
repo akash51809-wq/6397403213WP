@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         iHacker Cookie Auto-Sync Helper
 // @namespace    https://services.easyrechargesolution.com/
-// @version      1.1
+// @version      1.2
 // @description  Automatically syncs active iHacker verified session cookie to WhatsApp Automation Server
 // @author       WhatsApp Automation
 // @match        *://*.ihacker.in/*
@@ -9,6 +9,7 @@
 // @include      *://*.ihacker.in/*
 // @include      *://ihacker.in/*
 // @grant        GM_xmlhttpRequest
+// @grant        GM_cookie
 // @grant        GM_setValue
 // @grant        GM_getValue
 // @connect      *
@@ -22,7 +23,7 @@
     const SERVER_URL = 'https://services.easyrechargesolution.com'; // Production Server URL
     const SYNC_KEY = 'ers_sync_secret_8899'; // Default sync key
 
-    function getCookie(name) {
+    function getCookieViaDocument(name) {
         const v = document.cookie.match('(^|;) ?' + name + '=([^;]*)(;|$)');
         if (v && v[2]) return v[2];
         const cookies = document.cookie.split(';');
@@ -73,11 +74,29 @@
     let lastSyncedCookie = null;
 
     function checkAndSync() {
-        const cookie = getCookie('IHKPHONE');
-        if (cookie && cookie !== lastSyncedCookie) {
-            lastSyncedCookie = cookie;
+        // 1. Try GM_cookie (bypasses HttpOnly restrictions)
+        if (typeof GM_cookie !== 'undefined' && typeof GM_cookie.list === 'function') {
+            try {
+                GM_cookie.list({ name: 'IHKPHONE' }, function(cookies, error) {
+                    if (!error && cookies && cookies.length > 0 && cookies[0].value) {
+                        const val = cookies[0].value;
+                        if (val && val !== lastSyncedCookie) {
+                            lastSyncedCookie = val;
+                            showNotification('Found Active Session... Syncing', '#d97706');
+                            syncCookieToServer(val);
+                            return;
+                        }
+                    }
+                });
+            } catch (e) {}
+        }
+
+        // 2. Try document.cookie
+        const docCookie = getCookieViaDocument('IHKPHONE');
+        if (docCookie && docCookie !== lastSyncedCookie) {
+            lastSyncedCookie = docCookie;
             showNotification('Found Active Session... Syncing', '#d97706');
-            syncCookieToServer(cookie);
+            syncCookieToServer(docCookie);
         }
     }
 
