@@ -1,10 +1,13 @@
 // ==UserScript==
 // @name         iHacker Cookie Auto-Sync Helper
 // @namespace    https://services.easyrechargesolution.com/
-// @version      1.0
+// @version      1.1
 // @description  Automatically syncs active iHacker verified session cookie to WhatsApp Automation Server
 // @author       WhatsApp Automation
-// @match        https://www.ihacker.in/phonelookup/*
+// @match        *://*.ihacker.in/*
+// @match        *://ihacker.in/*
+// @include      *://*.ihacker.in/*
+// @include      *://ihacker.in/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_setValue
 // @grant        GM_getValue
@@ -21,7 +24,13 @@
 
     function getCookie(name) {
         const v = document.cookie.match('(^|;) ?' + name + '=([^;]*)(;|$)');
-        return v ? v[2] : null;
+        if (v && v[2]) return v[2];
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const parts = cookies[i].trim().split('=');
+            if (parts[0] === name) return parts.slice(1).join('=');
+        }
+        return null;
     }
 
     function syncCookieToServer(cookieVal) {
@@ -40,24 +49,25 @@
             }),
             onload: function(response) {
                 console.log('[iHacker Sync] Server response:', response.responseText);
-                showNotification('Cookie Synced to Server ✓');
+                showNotification('Cookie Synced to Server ✓', '#16a34a');
             },
             onerror: function(err) {
                 console.error('[iHacker Sync] Error syncing cookie:', err);
+                showNotification('Sync Error: Retrying...', '#dc2626');
             }
         });
     }
 
-    function showNotification(text) {
+    function showNotification(text, bg) {
         let el = document.getElementById('ihk-userscript-badge');
         if (!el) {
             el = document.createElement('div');
             el.id = 'ihk-userscript-badge';
-            el.style.cssText = 'position:fixed;bottom:20px;right:20px;background:#1e293b;color:#38bdf8;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:700;z-index:999999;box-shadow:0 4px 12px rgba(0,0,0,0.4);border:1px solid #38bdf8;';
-            document.body.appendChild(el);
+            el.style.cssText = 'position:fixed;bottom:25px;right:20px;padding:10px 16px;border-radius:12px;font-size:13px;font-weight:bold;z-index:2147483647;box-shadow:0 6px 16px rgba(0,0,0,0.5);color:#fff;border:2px solid #fff;text-align:center;pointer-events:none;';
+            (document.body || document.documentElement).appendChild(el);
         }
+        if (bg) el.style.background = bg;
         el.textContent = text;
-        setTimeout(() => { if (el) el.textContent = 'Auto-Sync Active (Server Connected)'; }, 3000);
     }
 
     let lastSyncedCookie = null;
@@ -66,6 +76,7 @@
         const cookie = getCookie('IHKPHONE');
         if (cookie && cookie !== lastSyncedCookie) {
             lastSyncedCookie = cookie;
+            showNotification('Found Active Session... Syncing', '#d97706');
             syncCookieToServer(cookie);
         }
     }
@@ -82,7 +93,7 @@
     }
 
     // Immediate check & active badge
-    showNotification('Auto-Sync Active (Server Connected)');
+    showNotification('Auto-Sync Active (Server Connected)', '#0284c7');
     checkAndSync();
 
     // Watch every 2 seconds for fresh verified cookie
