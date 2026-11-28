@@ -13,6 +13,7 @@ const { generateAndSaveOtp, verifyOtp } = require('./services/otpService');
 const { loginAdmin } = require('./services/adminService');
 const { getPlans, savePlan, deletePlan, getPayments, createPaymentRequest, approvePayment, rejectPayment } = require('./services/planService');
 const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./services/seriesEngine');
+const { fetchIhackerOperator } = require('./services/ihackerLookupService');
 const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST } = require('./services/mobilePlanService');
 const { fetchRofferDetails } = require('./services/rofferService');
 const { fetchLastRechargeDetails } = require('./services/rechargeCheckService');
@@ -700,13 +701,14 @@ app.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], apiRat
       opCode = cachedRecord.opcode || getOpCode(operator);
       circleCode = cachedRecord.circleCode || getCircleCode(circle);
     } else {
+      // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
       try {
-        const liveRes = await browserManager.lookupOperator(cleanMobile);
-        if (liveRes && liveRes.operator && liveRes.operator !== 'Unknown') {
-          operator = liveRes.operator;
-          circle = liveRes.circle;
-          opCode = getOpCode(operator);
-          circleCode = getCircleCode(circle);
+        const ihackerRes = await fetchIhackerOperator(cleanMobile);
+        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
+          operator = ihackerRes.operator;
+          circle = ihackerRes.circle;
+          opCode = ihackerRes.opCode;
+          circleCode = ihackerRes.circleCode;
           await operatorCacheService.setOperator(cleanMobile, {
             operator,
             circle,
@@ -714,8 +716,27 @@ app.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], apiRat
             circleCode
           });
         }
-      } catch (liveErr) {
-        logger.warn('Live operator scrape notice', { mobile: cleanMobile, error: liveErr.message });
+      } catch (ihackerErr) {}
+
+      // 2. Secondary Source (Fallback): EzyTM Browser Automation
+      if (!operator || operator === 'Unknown') {
+        try {
+          const liveRes = await browserManager.lookupOperator(cleanMobile);
+          if (liveRes && liveRes.operator && liveRes.operator !== 'Unknown') {
+            operator = liveRes.operator;
+            circle = liveRes.circle;
+            opCode = getOpCode(operator);
+            circleCode = getCircleCode(circle);
+            await operatorCacheService.setOperator(cleanMobile, {
+              operator,
+              circle,
+              opcode: opCode,
+              circleCode
+            });
+          }
+        } catch (liveErr) {
+          logger.warn('Live operator scrape notice', { mobile: cleanMobile, error: liveErr.message });
+        }
       }
 
       if (!operator || operator === 'Unknown') {
@@ -1126,14 +1147,26 @@ app.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res, next) =>
     let result = await operatorCacheService.getOperator(cleanMobile);
 
     if (!result) {
+      // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
       try {
-        const liveRes = await browserManager.lookupOperator(cleanMobile);
-        if (liveRes && liveRes.operator && liveRes.operator !== 'Unknown') {
-          result = liveRes;
+        const ihackerRes = await fetchIhackerOperator(cleanMobile);
+        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
+          result = ihackerRes;
           await operatorCacheService.setOperator(cleanMobile, result);
         }
-      } catch (liveErr) {
-        logger.warn(`Live scrape notice for ${cleanMobile}: ${liveErr.message}`);
+      } catch (ihackerErr) {}
+
+      // 2. Secondary Source (Fallback): EzyTM Browser Automation
+      if (!result || !result.operator || result.operator === 'Unknown') {
+        try {
+          const liveRes = await browserManager.lookupOperator(cleanMobile);
+          if (liveRes && liveRes.operator && liveRes.operator !== 'Unknown') {
+            result = liveRes;
+            await operatorCacheService.setOperator(cleanMobile, result);
+          }
+        } catch (liveErr) {
+          logger.warn(`Live scrape notice for ${cleanMobile}: ${liveErr.message}`);
+        }
       }
 
       if (!result || !result.operator || result.operator === 'Unknown') {

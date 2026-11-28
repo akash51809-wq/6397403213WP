@@ -7,6 +7,7 @@ const { User: DbUser } = require('./db');
 
 // Telecom Services from "plan API"
 const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./plan API/services/seriesEngine');
+const { fetchIhackerOperator, setIhackerCookie, getIhackerCookie } = require('./plan API/services/ihackerLookupService');
 const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST } = require('./plan API/services/mobilePlanService');
 const { fetchRofferDetails } = require('./plan API/services/rofferService');
 const { fetchLastRechargeDetails } = require('./plan API/services/rechargeCheckService');
@@ -255,7 +256,33 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
     // 1. Check cache first
     let result = await operatorCacheService.getOperator(cleanMobile);
 
-    // 2. Resolve via Series Engine if not cached
+    // 2. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
+    if (!result || !result.operator || result.operator === 'Unknown') {
+      try {
+        const ihackerRes = await fetchIhackerOperator(cleanMobile, {
+          token: req.body.cf_token || req.body.token,
+          cookie: req.body.cookie
+        });
+        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
+          result = {
+            mobile: cleanMobile,
+            operator: ihackerRes.operator,
+            operatorFull: ihackerRes.operatorFull,
+            circle: ihackerRes.circle,
+            opCode: ihackerRes.opCode,
+            circleCode: ihackerRes.circleCode,
+            series: ihackerRes.series,
+            productType: ihackerRes.productType,
+            formatted: ihackerRes.formatted,
+            source: 'ihacker',
+            cached: false
+          };
+          await operatorCacheService.setOperator(cleanMobile, result);
+        }
+      } catch (ihackerErr) {}
+    }
+
+    // 3. Fallback to Secondary Source: Series Engine / EzyTM (Never removed)
     if (!result || !result.operator || result.operator === 'Unknown') {
       const resolved = resolveTelecomDetails(cleanMobile);
       result = {
@@ -264,6 +291,7 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
         circle: resolved.circle,
         opCode: resolved.opCode,
         circleCode: resolved.circleCode,
+        source: 'seriesEngine',
         cached: false
       };
       await operatorCacheService.setOperator(cleanMobile, result);
@@ -426,6 +454,33 @@ router.delete(['/api/settings/ezytm/:id', '/api/admin/ezytm-accounts/:id'], auth
   }
 });
 
+// Admin: iHacker Lookup Source Configuration
+router.get(['/api/settings/ihacker', '/api/admin/ihacker'], authRequired, (req, res) => {
+  if (!checkIsAdminUser(req, res)) return;
+  const cookie = getIhackerCookie();
+  res.json({
+    success: true,
+    source: 'ihacker',
+    targetUrl: 'https://www.ihacker.in/phonelookup/',
+    enabled: true,
+    hasCookie: Boolean(cookie),
+    cookieMasked: cookie ? (cookie.length > 15 ? cookie.slice(0, 10) + '...' + cookie.slice(-5) : '***') : ''
+  });
+});
+
+router.post(['/api/settings/ihacker', '/api/admin/ihacker'], authRequired, (req, res) => {
+  if (!checkIsAdminUser(req, res)) return;
+  const cookie = req.body.cookie || req.body.session || '';
+  if (cookie) {
+    setIhackerCookie(cookie);
+  }
+  res.json({
+    success: true,
+    message: 'iHacker session configuration updated successfully!',
+    hasCookie: Boolean(getIhackerCookie())
+  });
+});
+
 // Available Hit Packs & Pricing
 router.get('/api/plans/pricing', (req, res) => {
   res.json({
@@ -541,11 +596,27 @@ router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], asy
     let circleCode = cachedRecord?.circleCode || getCircleCode(circle);
 
     if (!operator || operator === 'Unknown') {
-      const resolved = resolveTelecomDetails(cleanMobile);
-      operator = resolved.operator;
-      circle = resolved.circle;
-      opCode = resolved.opCode;
-      circleCode = resolved.circleCode;
+      // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
+      try {
+        const ihackerRes = await fetchIhackerOperator(cleanMobile, {
+          token: params.cf_token || params.token
+        });
+        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
+          operator = ihackerRes.operator;
+          circle = ihackerRes.circle;
+          opCode = ihackerRes.opCode;
+          circleCode = ihackerRes.circleCode;
+        }
+      } catch (ihackerErr) {}
+
+      // 2. Secondary Source (Fallback): Series Engine / EzyTM (Never removed)
+      if (!operator || operator === 'Unknown') {
+        const resolved = resolveTelecomDetails(cleanMobile);
+        operator = resolved.operator;
+        circle = resolved.circle;
+        opCode = resolved.opCode;
+        circleCode = resolved.circleCode;
+      }
 
       await operatorCacheService.setOperator(cleanMobile, {
         operator,
