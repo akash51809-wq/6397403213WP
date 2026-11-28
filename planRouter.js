@@ -519,6 +519,32 @@ router.post(['/api/settings/ihacker', '/api/admin/ihacker', '/api/sync/ihacker-c
   });
 });
 
+// Admin & Sync Test: Test iHacker lookup with the active synced cookie
+router.all(['/api/sync/ihacker-cookie/test', '/api/settings/ihacker/test'], async (req, res) => {
+  const syncKey = req.headers['x-sync-key'] || req.body?.syncKey || req.query.syncKey;
+  const validKeys = [
+    'ers_sync_secret_8899',
+    process.env.IHACKER_SYNC_KEY,
+    process.env.SESSION_ENCRYPTION_KEY
+  ].filter(Boolean);
+
+  const isAuthorized = Boolean(syncKey && validKeys.includes(syncKey)) || (req.session && req.session.user && req.session.user.role === 'admin');
+  if (!isAuthorized) {
+    return res.status(403).json({ success: false, message: 'Invalid or missing sync key' });
+  }
+
+  const mobile = req.query.mobile || req.body?.mobile || '9335819686';
+  const cookie = getIhackerCookie();
+  const result = await fetchIhackerOperator(mobile, { cookie });
+  res.json({
+    success: Boolean(result),
+    mobile,
+    hasCookie: Boolean(cookie),
+    cookieMasked: cookie ? (cookie.length > 15 ? cookie.slice(0, 10) + '...' + cookie.slice(-5) : '***') : '',
+    result: result || 'Failed or Captcha Required'
+  });
+});
+
 // Available Hit Packs & Pricing
 router.get('/api/plans/pricing', (req, res) => {
   res.json({
