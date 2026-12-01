@@ -8,7 +8,7 @@ const { User: DbUser } = require('./db');
 // Telecom Services from "plan API"
 const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./plan API/services/seriesEngine');
 const { fetchIhackerOperator, setIhackerCookie, getIhackerCookie, getIhackerCookieInfo } = require('./plan API/services/ihackerLookupService');
-const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST } = require('./plan API/services/mobilePlanService');
+const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST, DOC_OPERATORS_LIST, DOC_CIRCLES_LIST } = require('./plan API/services/mobilePlanService');
 const { fetchRofferDetails } = require('./plan API/services/rofferService');
 const { fetchLastRechargeDetails } = require('./plan API/services/rechargeCheckService');
 const { fetchDthInfoDetails, DTH_OPERATOR_MAP } = require('./plan API/services/dthInfoService');
@@ -240,7 +240,9 @@ router.get('/api/plans/mobile/meta', (req, res) => {
     res.json({
       success: true,
       operators: OPERATORS_LIST || [],
-      circles: CIRCLES_LIST || []
+      circles: CIRCLES_LIST || [],
+      docOperators: DOC_OPERATORS_LIST || [],
+      docCircles: DOC_CIRCLES_LIST || []
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -293,14 +295,14 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
     const allowed = await checkAndDeductPanelHit(req, res);
     if (!allowed) return;
 
-    // 1. Check cache first
+    // 1. Check cache first (upgrade to live iHacker if cache came from fallback & cookie is now synced)
     let result = await operatorCacheService.getOperator(cleanMobile);
 
     // 2. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
-    if (!result || !result.operator || result.operator === 'Unknown') {
+    if (!result || !result.operator || result.operator === 'Unknown' || (result.source !== 'ihacker' && getIhackerCookie())) {
       try {
         const ihackerRes = await fetchIhackerOperator(cleanMobile, {
-          token: req.body.cf_token || req.body.token,
+          cf_token: req.body.cf_token,
           cookie: req.body.cookie
         });
         if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
@@ -698,18 +700,22 @@ router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], asy
     let circle = cachedRecord?.circle;
     let opCode = cachedRecord?.opcode || getOpCode(operator);
     let circleCode = cachedRecord?.circleCode || getCircleCode(circle);
+    let resolvedSource = cachedRecord?.source || 'seriesEngine';
 
-    if (!operator || operator === 'Unknown') {
+    // Always prefer live iHacker if uncached, OR if previous cache was seriesEngine fallback while iHacker cookie is now active
+    if (!operator || operator === 'Unknown' || (cachedRecord?.source !== 'ihacker' && getIhackerCookie())) {
       // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
       try {
         const ihackerRes = await fetchIhackerOperator(cleanMobile, {
-          token: params.cf_token || params.token
+          cf_token: params.cf_token,
+          cookie: params.cookie
         });
         if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
           operator = ihackerRes.operator;
           circle = ihackerRes.circle;
           opCode = ihackerRes.opCode;
           circleCode = ihackerRes.circleCode;
+          resolvedSource = 'ihacker';
         }
       } catch (ihackerErr) {}
 
@@ -720,13 +726,15 @@ router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], asy
         circle = resolved.circle;
         opCode = resolved.opCode;
         circleCode = resolved.circleCode;
+        resolvedSource = 'seriesEngine';
       }
 
       await operatorCacheService.setOperator(cleanMobile, {
         operator,
         circle,
         opcode: opCode,
-        circleCode
+        circleCode,
+        source: resolvedSource
       });
     }
 

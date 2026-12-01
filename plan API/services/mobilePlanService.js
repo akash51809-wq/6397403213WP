@@ -8,10 +8,11 @@ const path = require('path');
 
 const PLANS_DB_PATH = path.join(__dirname, '../data/mobile_plans.json');
 
-// Standardized Operator Mapping
+// Standardized Operator Mapping (supports both numeric PlanAPI codes & letter Operator Codes)
 const OPERATOR_MAP = {
   '02': 'Airtel',
   '2': 'Airtel',
+  'AT': 'Airtel',
   'AIRTEL': 'Airtel',
   'BHARTI AIRTEL': 'Airtel',
   '01': 'Jio',
@@ -35,94 +36,157 @@ const OPERATOR_MAP = {
   '5': 'BSNL',
   'BSNL': 'BSNL',
   'BSNL TOPUP': 'BSNL',
-  'BSNL SPECIAL': 'BSNL'
+  'BSNL SPECIAL': 'BSNL',
+  'ATDTH': 'Airtel DTH',
+  '24': 'Airtel DTH',
+  'DISHTV': 'Dish TV',
+  '25': 'Dish TV',
+  'SUNDTH': 'Sun Direct',
+  '27': 'Sun Direct',
+  'TATASKY': 'Tata Sky',
+  '28': 'Tata Sky',
+  'VDDTH': 'Videocon D2H',
+  '29': 'Videocon D2H'
 };
 
-// Standardized Circle Mapping
+// Standardized Circle Mapping (supports both 2-letter document codes & legacy numeric codes)
 const CIRCLE_MAP = {
-  '10': 'DELHI',
-  'DELHI': 'DELHI',
-  '97': 'UP(West)',
-  'UP WEST': 'UP(West)',
-  '02': 'PUNJAB',
-  'PUNJAB': 'PUNJAB',
-  '03': 'HP',
-  'HIMACHAL PRADESH': 'HP',
-  '96': 'HARYANA',
-  'HARYANA': 'HARYANA',
-  '55': 'J&K',
-  'JAMMU & KASHMIR': 'J&K',
-  '54': 'UP(East)',
-  'UP EAST': 'UP(East)',
-  '92': 'MUMBAI',
-  'MUMBAI': 'MUMBAI',
-  '90': 'MAHARASHTRA',
-  'MAHARASHTRA': 'MAHARASHTRA',
-  '98': 'GUJARAT',
-  'GUJARAT': 'GUJARAT',
-  '93': 'MP',
-  'MADHYA PRADESH': 'MP',
-  '70': 'RAJASTHAN',
-  'RAJASTHAN': 'RAJASTHAN',
-  '31': 'KOLKATTA',
-  'KOLKATA': 'KOLKATTA',
+  // Standard 2/3-letter Circle Codes (Document Reference)
+  'AP': 'Andhra Pradesh & Telangana',
+  'AS': 'Assam',
+  'BR': 'Bihar & Jharkhand',
+  'DL': 'Delhi',
+  'GJ': 'Gujarat',
+  'HP': 'Himachal Pradesh',
+  'HR': 'Haryana',
+  'JK': 'Jammu and Kashmir',
+  'KL': 'Kerala & Lakshadweep',
+  'KA': 'Karnataka',
+  'KO': 'Kolkata',
+  'MH': 'Maharashtra & Goa',
+  'MP': 'Madhya Pradesh & Chhattisgarh',
+  'MU': 'Mumbai',
+  'NE': 'North East',
+  'OR': 'Odisha',
+  'PB': 'Punjab',
+  'RJ': 'Rajasthan',
+  'TN': 'Tamil Nadu',
+  'UE': 'Uttar Pradesh (East)',
+  'UW': 'Uttar Pradesh (West)',
+  'WB': 'West Bengal',
+  'GB': 'Ghaziabad & Noida',
+  'JH': 'Jharkhand',
+  'OTH': 'All Circle',
+  'CG': 'Chhattisgarh',
+
+  // Legacy numeric & name aliases
+  '10': 'Delhi',
+  'DELHI': 'Delhi',
+  '97': 'Uttar Pradesh (West)',
+  'UP WEST': 'Uttar Pradesh (West)',
+  'UTTAR PRADESH (WEST)': 'Uttar Pradesh (West)',
+  '02': 'Punjab',
+  'PUNJAB': 'Punjab',
+  '03': 'Himachal Pradesh',
+  'HIMACHAL PRADESH': 'Himachal Pradesh',
+  '96': 'Haryana',
+  'HARYANA': 'Haryana',
+  '55': 'Jammu and Kashmir',
+  'JAMMU & KASHMIR': 'Jammu and Kashmir',
+  'JAMMU AND KASHMIR': 'Jammu and Kashmir',
+  '54': 'Uttar Pradesh (East)',
+  'UP EAST': 'Uttar Pradesh (East)',
+  'UTTAR PRADESH (EAST)': 'Uttar Pradesh (East)',
+  '92': 'Mumbai',
+  'MUMBAI': 'Mumbai',
+  '90': 'Maharashtra & Goa',
+  'MAHARASHTRA': 'Maharashtra & Goa',
+  'MAHARASHTRA & GOA': 'Maharashtra & Goa',
+  '98': 'Gujarat',
+  'GUJARAT': 'Gujarat',
+  '93': 'Madhya Pradesh & Chhattisgarh',
+  'MADHYA PRADESH': 'Madhya Pradesh & Chhattisgarh',
+  'MADHYA PRADESH & CHHATTISGARH': 'Madhya Pradesh & Chhattisgarh',
+  '70': 'Rajasthan',
+  'RAJASTHAN': 'Rajasthan',
+  '31': 'Kolkata',
+  'KOLKATA': 'Kolkata',
   '51': 'West Bengal',
   'WEST BENGAL': 'West Bengal',
-  '53': 'ORISSA',
-  'ODISHA': 'ORISSA',
-  '56': 'ASSAM',
-  'ASSAM': 'ASSAM',
-  '16': 'NESA',
-  'NORTH EAST': 'NESA',
-  '52': 'BIHAR',
-  'BIHAR': 'BIHAR',
-  'BIHAR & JHARKHAND': 'BIHAR',
-  '06': 'KARNATAKA',
-  'KARNATAKA': 'KARNATAKA',
-  '40': 'CHENNAI',
-  'CHENNAI': 'CHENNAI',
-  '94': 'TAMIL NADU',
-  'TAMIL NADU': 'TAMIL NADU',
-  '95': 'KERALA',
-  'KERALA': 'KERALA',
-  '49': 'AP',
-  'ANDHRA PRADESH': 'AP',
+  '53': 'Odisha',
+  'ORISSA': 'Odisha',
+  'ODISHA': 'Odisha',
+  '56': 'Assam',
+  'ASSAM': 'Assam',
+  '16': 'North East',
+  'NORTH EAST': 'North East',
+  '52': 'Bihar & Jharkhand',
+  'BIHAR': 'Bihar & Jharkhand',
+  'BIHAR & JHARKHAND': 'Bihar & Jharkhand',
+  '06': 'Karnataka',
+  'KARNATAKA': 'Karnataka',
+  '40': 'Chennai',
+  'CHENNAI': 'Chennai',
+  '94': 'Tamil Nadu',
+  'TAMIL NADU': 'Tamil Nadu',
+  '95': 'Kerala & Lakshadweep',
+  'KERALA': 'Kerala & Lakshadweep',
+  'KERALA & LAKSHADWEEP': 'Kerala & Lakshadweep',
+  '49': 'Andhra Pradesh & Telangana',
+  'ANDHRA PRADESH': 'Andhra Pradesh & Telangana',
+  'ANDHRA PRADESH & TELANGANA': 'Andhra Pradesh & Telangana',
+  'GHAZIABAD & NOIDA': 'Ghaziabad & Noida',
+  'JHARKHAND': 'Jharkhand',
+  'ALL CIRCLE': 'All Circle',
+  'CHHATTISGARH': 'Chhattisgarh',
   '99': 'SIKKIM',
   'SIKKIM': 'SIKKIM'
 };
 
-const OPERATORS_LIST = [
-  { opCode: '2', name: 'Airtel', slug: 'airtel' },
-  { opCode: '11', name: 'Reliance Jio', slug: 'jio' },
-  { opCode: '6', name: 'Vodafone Idea (VI)', slug: 'vi' },
-  { opCode: '4', name: 'BSNL', slug: 'bsnl' }
+const DOC_OPERATORS_LIST = [
+  { name: 'Airtel', code: 'AT', opCode: 'AT', serviceType: 'Mobile', slug: 'airtel' },
+  { name: 'BSNL', code: 'BSNL', opCode: 'BSNL', serviceType: 'Mobile', slug: 'bsnl' },
+  { name: 'JIO', code: 'JIO', opCode: 'JIO', serviceType: 'Mobile', slug: 'jio' },
+  { name: 'Vi', code: 'VI', opCode: 'VI', serviceType: 'Mobile', slug: 'vi' },
+  { name: 'Airtel DTH', code: 'ATDTH', opCode: 'ATDTH', serviceType: 'DTH', slug: 'airtel-dth' },
+  { name: 'Dish TV', code: 'DISHTV', opCode: 'DISHTV', serviceType: 'DTH', slug: 'dish-tv' },
+  { name: 'Sun Direct', code: 'SUNDTH', opCode: 'SUNDTH', serviceType: 'DTH', slug: 'sun-direct' },
+  { name: 'Tata Sky', code: 'TATASKY', opCode: 'TATASKY', serviceType: 'DTH', slug: 'tata-sky' },
+  { name: 'Videocon D2H', code: 'VDDTH', opCode: 'VDDTH', serviceType: 'DTH', slug: 'videocon-d2h' }
 ];
 
-const CIRCLES_LIST = [
-  { circleCode: '70', name: 'Rajasthan' },
-  { circleCode: '54', name: 'UP (East)' },
-  { circleCode: '97', name: 'UP (West)' },
-  { circleCode: '10', name: 'Delhi NCR' },
-  { circleCode: '92', name: 'Mumbai' },
-  { circleCode: '90', name: 'Maharashtra & Goa' },
-  { circleCode: '52', name: 'Bihar & Jharkhand' },
-  { circleCode: '98', name: 'Gujarat' },
-  { circleCode: '93', name: 'Madhya Pradesh & CG' },
-  { circleCode: '02', name: 'Punjab' },
-  { circleCode: '96', name: 'Haryana' },
-  { circleCode: '31', name: 'Kolkata' },
-  { circleCode: '51', name: 'West Bengal' },
-  { circleCode: '06', name: 'Karnataka' },
-  { circleCode: '49', name: 'Andhra Pradesh & Telangana' },
-  { circleCode: '94', name: 'Tamil Nadu' },
-  { circleCode: '40', name: 'Chennai' },
-  { circleCode: '95', name: 'Kerala' },
-  { circleCode: '53', name: 'Odisha' },
-  { circleCode: '56', name: 'Assam' },
-  { circleCode: '16', name: 'North East' },
-  { circleCode: '03', name: 'Himachal Pradesh' },
-  { circleCode: '55', name: 'Jammu & Kashmir' }
+const DOC_CIRCLES_LIST = [
+  { name: 'Andhra Pradesh & Telangana', code: 'AP', circleCode: 'AP' },
+  { name: 'Assam', code: 'AS', circleCode: 'AS' },
+  { name: 'Bihar & Jharkhand', code: 'BR', circleCode: 'BR' },
+  { name: 'Delhi', code: 'DL', circleCode: 'DL' },
+  { name: 'Gujarat', code: 'GJ', circleCode: 'GJ' },
+  { name: 'Himachal Pradesh', code: 'HP', circleCode: 'HP' },
+  { name: 'Haryana', code: 'HR', circleCode: 'HR' },
+  { name: 'Jammu and Kashmir', code: 'JK', circleCode: 'JK' },
+  { name: 'Kerala & Lakshadweep', code: 'KL', circleCode: 'KL' },
+  { name: 'Karnataka', code: 'KA', circleCode: 'KA' },
+  { name: 'Kolkata', code: 'KO', circleCode: 'KO' },
+  { name: 'Maharashtra & Goa', code: 'MH', circleCode: 'MH' },
+  { name: 'Madhya Pradesh & Chhattisgarh', code: 'MP', circleCode: 'MP' },
+  { name: 'Mumbai', code: 'MU', circleCode: 'MU' },
+  { name: 'North East', code: 'NE', circleCode: 'NE' },
+  { name: 'Odisha', code: 'OR', circleCode: 'OR' },
+  { name: 'Punjab', code: 'PB', circleCode: 'PB' },
+  { name: 'Rajasthan', code: 'RJ', circleCode: 'RJ' },
+  { name: 'Tamil Nadu', code: 'TN', circleCode: 'TN' },
+  { name: 'Uttar Pradesh (East)', code: 'UE', circleCode: 'UE' },
+  { name: 'Uttar Pradesh (West)', code: 'UW', circleCode: 'UW' },
+  { name: 'West Bengal', code: 'WB', circleCode: 'WB' },
+  { name: 'Ghaziabad & Noida', code: 'GB', circleCode: 'GB' },
+  { name: 'Jharkhand', code: 'JH', circleCode: 'JH' },
+  { name: 'All Circle', code: 'OTH', circleCode: 'OTH' },
+  { name: 'Chhattisgarh', code: 'CG', circleCode: 'CG' }
 ];
+
+const OPERATORS_LIST = DOC_OPERATORS_LIST.filter(op => op.serviceType === 'Mobile');
+
+const CIRCLES_LIST = DOC_CIRCLES_LIST;
 
 // In-memory cache
 let plansCache = null;
@@ -334,10 +398,10 @@ function loadPlansDb() {
 function fetchOperatorPlans(opKey, circleKey) {
   const db = loadPlansDb();
 
-  const normalizedOp = OPERATOR_MAP[String(opKey).toUpperCase()] || OPERATOR_MAP[String(opKey)] || 'Airtel';
-  const normalizedCircle = CIRCLE_MAP[String(circleKey).toUpperCase()] || CIRCLE_MAP[String(circleKey)] || 'RAJASTHAN';
+  const normalizedOp = OPERATOR_MAP[String(opKey || '').trim().toUpperCase()] || OPERATOR_MAP[String(opKey || '').trim()] || 'Airtel';
+  const normalizedCircle = CIRCLE_MAP[String(circleKey || '').trim().toUpperCase()] || CIRCLE_MAP[String(circleKey || '').trim()] || 'Rajasthan';
 
-  const operatorPlans = db[normalizedOp] || db['Airtel'];
+  const operatorPlans = db[normalizedOp] || {};
 
   return {
     operator: normalizedOp,
@@ -350,6 +414,8 @@ module.exports = {
   fetchOperatorPlans,
   OPERATORS_LIST,
   CIRCLES_LIST,
+  DOC_OPERATORS_LIST,
+  DOC_CIRCLES_LIST,
   OPERATOR_MAP,
   CIRCLE_MAP
 };

@@ -3,6 +3,47 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../services/api'
 
+const OPERATOR_CODE_LIST = [
+  { name: 'Airtel', code: 'AT', type: 'Mobile' },
+  { name: 'BSNL', code: 'BSNL', type: 'Mobile' },
+  { name: 'JIO', code: 'JIO', type: 'Mobile' },
+  { name: 'Vi', code: 'VI', type: 'Mobile' },
+  { name: 'Airtel DTH', code: 'ATDTH', type: 'DTH' },
+  { name: 'Dish TV', code: 'DISHTV', type: 'DTH' },
+  { name: 'Sun Direct', code: 'SUNDTH', type: 'DTH' },
+  { name: 'Tata Sky', code: 'TATASKY', type: 'DTH' },
+  { name: 'Videocon D2H', code: 'VDDTH', type: 'DTH' }
+]
+
+const CIRCLE_CODE_LIST = [
+  { name: 'Andhra Pradesh & Telangana', code: 'AP' },
+  { name: 'Assam', code: 'AS' },
+  { name: 'Bihar & Jharkhand', code: 'BR' },
+  { name: 'Delhi', code: 'DL' },
+  { name: 'Gujarat', code: 'GJ' },
+  { name: 'Himachal Pradesh', code: 'HP' },
+  { name: 'Haryana', code: 'HR' },
+  { name: 'Jammu and Kashmir', code: 'JK' },
+  { name: 'Kerala & Lakshadweep', code: 'KL' },
+  { name: 'Karnataka', code: 'KA' },
+  { name: 'Kolkata', code: 'KO' },
+  { name: 'Maharashtra & Goa', code: 'MH' },
+  { name: 'Madhya Pradesh & Chhattisgarh', code: 'MP' },
+  { name: 'Mumbai', code: 'MU' },
+  { name: 'North East', code: 'NE' },
+  { name: 'Odisha', code: 'OR' },
+  { name: 'Punjab', code: 'PB' },
+  { name: 'Rajasthan', code: 'RJ' },
+  { name: 'Tamil Nadu', code: 'TN' },
+  { name: 'Uttar Pradesh (East)', code: 'UE' },
+  { name: 'Uttar Pradesh (West)', code: 'UW' },
+  { name: 'West Bengal', code: 'WB' },
+  { name: 'Ghaziabad & Noida', code: 'GB' },
+  { name: 'Jharkhand', code: 'JH' },
+  { name: 'All Circle', code: 'OTH' },
+  { name: 'Chhattisgarh', code: 'CG' }
+]
+
 export default function PlanApiDocsPage() {
   const { notify } = useAuth()
   const navigate = useNavigate()
@@ -15,8 +56,8 @@ export default function PlanApiDocsPage() {
 
   const [activeTab, setActiveTab] = useState('operator')
   const [testMobile, setTestMobile] = useState('9840123456')
-  const [testOpCode, setTestOpCode] = useState('2')
-  const [testCircleCode, setTestCircleCode] = useState('70')
+  const [testOpCode, setTestOpCode] = useState('AT')
+  const [testCircleCode, setTestCircleCode] = useState('UE')
   const [testLoading, setTestLoading] = useState(false)
   const [testResponse, setTestResponse] = useState(null)
   const [copiedCurl, setCopiedCurl] = useState(false)
@@ -37,9 +78,10 @@ export default function PlanApiDocsPage() {
   const endpoints = {
     operator: {
       name: 'Operator & Circle Fetch API',
+      sourceBadge: 'iHacker Live Lookup',
       path: '/api/Mobile/OperatorFetchNew',
       method: 'GET / POST',
-      desc: 'High-speed telecom operator and circle detection by 10-digit mobile number.',
+      desc: 'High-speed telecom operator and circle detection by 10-digit mobile number (Powered by iHacker Live Lookup).',
       params: [
         { name: 'ApiUserID', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'token', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
@@ -59,23 +101,24 @@ export default function PlanApiDocsPage() {
     },
     plans: {
       name: 'Mobile Plans Fetch API',
+      sourceBadge: 'Database Saved Plans',
       path: '/api/Mobile/Operatorplan',
       method: 'GET / POST',
-      desc: 'Query categorized recharge plans (Unlimited, Data, Talktime, SMS, Roaming) by operator and circle code.',
+      desc: 'Query categorized recharge plans (FULLTT, DATA, SMS, Romaing, FRC, STV) from saved database by operatorcode and cricle.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
-        { name: 'operatorcode', req: 'Required', desc: 'Operator Code (e.g. 2 for Airtel, 11 for Jio, 6 for VI, 4 for BSNL)' },
-        { name: 'cricle', req: 'Required', desc: 'Circle Code (e.g. 70 for Rajasthan, 54 for UP East)' }
+        { name: 'operatorcode', req: 'Required', desc: 'Operator Code from list below (e.g. AT, JIO, VI, BSNL)' },
+        { name: 'cricle', req: 'Required', desc: 'Circle Code from list below (e.g. UE, RJ, DL, AP, OTH)' }
       ],
       sampleCurl: `curl -X GET "${origin}/api/Mobile/Operatorplan?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operatorcode=${testOpCode}&cricle=${testCircleCode}"`,
       sampleResponse: {
         "ERROR": "0",
         "STATUS": "0",
         "Operator": "Airtel",
-        "Circle": "RAJASTHAN",
+        "Circle": "Uttar Pradesh (East)",
         "RDATA": {
-          "FULLTT": [{ "rs": "10", "desc": "Talktime Rs 7.47", "validity": "NA" }],
+          "FULLTT": [{ "rs": "199", "desc": "Calls : Truly Unlimited | Data : 3GB Total", "validity": "28 Days" }],
           "DATA": [{ "rs": "19", "desc": "1 GB Data for 1 Day", "validity": "1 Day" }]
         },
         "MESSAGE": "Operator Plan Successfully"
@@ -83,14 +126,15 @@ export default function PlanApiDocsPage() {
     },
     roffer: {
       name: 'R-Offer (Best Offers) API',
+      sourceBadge: 'EzyTM Live API',
       path: '/api/Mobile/RofferCheck',
       method: 'GET / POST',
-      desc: 'Query live segmented best customized recharge offers for specific customer SIM cards.',
+      desc: 'Query live segmented best customized recharge offers for specific customer SIM cards via EzyTM.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
         { name: 'mobile_no', req: 'Required', desc: '10-digit customer mobile number' },
-        { name: 'operator_code', req: 'Required', desc: 'Operator code (2 for Airtel, 11 for Jio, 6 for VI)' }
+        { name: 'operator_code', req: 'Required', desc: 'Operator code (AT / 2 for Airtel, VI / 6 for VI)' }
       ],
       sampleCurl: `curl -X GET "${origin}/api/Mobile/RofferCheck?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operator_code=${testOpCode}&mobile_no=${testMobile}"`,
       sampleResponse: {
@@ -106,17 +150,18 @@ export default function PlanApiDocsPage() {
     },
     dth: {
       name: 'DTH Customer Info API',
+      sourceBadge: 'EzyTM Live API',
       path: '/api/Mobile/DthInfoWithLastRechargeDate',
       altPath: '/DTHinfoDetails.aspx',
       method: 'GET / POST',
-      desc: 'Query customer account balance, monthly pack amount, and next due date for DTH subscriber numbers.',
+      desc: 'Query customer account balance, monthly pack amount, and next due date for DTH subscriber numbers via EzyTM.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
         { name: 'mobile_no', req: 'Required', desc: 'DTH VC / Subscriber ID / Smart card number' },
-        { name: 'Opcode', req: 'Required', desc: 'DTH Operator Code (28 for Tata Play, 24 for Airtel DTH, 25 for Dish TV)' }
+        { name: 'Opcode', req: 'Required', desc: 'DTH Operator Code (TATASKY / 28, ATDTH / 24, DISHTV / 25, SUNDTH / 27, VDDTH / 29)' }
       ],
-      sampleCurl: `curl -X GET "${origin}/api/Mobile/DthInfoWithLastRechargeDate?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=1024567890&Opcode=28"`,
+      sampleCurl: `curl -X GET "${origin}/api/Mobile/DthInfoWithLastRechargeDate?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=1024567890&Opcode=TATASKY"`,
       sampleResponse: {
         "error": "0",
         "DATA": {
@@ -132,17 +177,18 @@ export default function PlanApiDocsPage() {
     },
     recharge: {
       name: 'Last Recharge Check API',
+      sourceBadge: 'EzyTM Live API',
       path: '/RechargeCheck.aspx',
       altPath: '/api/Mobile/RechargeCheck',
       method: 'GET / POST',
-      desc: 'Verify previous recharge amount, transaction date, customer name, and active plan expiry date for any mobile or DTH number (Directly compatible with https://planapi.in/RechargeCheck.aspx).',
+      desc: 'Verify previous recharge amount, transaction date, customer name, and active plan expiry date via EzyTM.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number or Member ID (or ApiUserID)' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (or token)' },
         { name: 'mobile_no', req: 'Required', desc: '10-digit mobile number or DTH VC / Subscriber ID' },
-        { name: 'Opcode', req: 'Required', desc: 'Operator code (2 for Airtel, 11 for Jio, 6 for VI, 4 for BSNL, 28 for Tata Play, etc.)' }
+        { name: 'Opcode', req: 'Required', desc: 'Operator code (AT / 2, JIO / 11, VI / 6, BSNL / 4, TATASKY / 28, ATDTH / 24, etc.)' }
       ],
-      sampleCurl: `curl -X GET "${origin}/RechargeCheck.aspx?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=2"`,
+      sampleCurl: `curl -X GET "${origin}/RechargeCheck.aspx?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=AT"`,
       sampleResponse: {
         "error": "0",
         "DATA": {
@@ -266,7 +312,7 @@ export default function PlanApiDocsPage() {
       {/* Main Endpoint Details */}
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span style={{
               padding: '4px 8px',
               borderRadius: 6,
@@ -283,6 +329,11 @@ export default function PlanApiDocsPage() {
             {current.altPath && (
               <span style={{ fontSize: 11, color: '#78867f', marginLeft: 4 }}>
                 (or <code>{current.altPath}</code>)
+              </span>
+            )}
+            {current.sourceBadge && (
+              <span className="badge" style={{ background: '#dcfce7', color: '#166534', fontWeight: 700, fontSize: 11 }}>
+                {current.sourceBadge}
               </span>
             )}
           </div>
@@ -321,6 +372,84 @@ export default function PlanApiDocsPage() {
             </table>
           </div>
 
+          {/* Operator Code & Circle Code Reference Tables (Shown in Mobile Plans Fetch API) */}
+          {activeTab === 'plans' && (
+            <div style={{ marginBottom: 22 }}>
+              <h4 style={{ fontSize: 13, fontWeight: 800, color: '#431407', marginBottom: 10 }}>
+                Operator Code (<code>operatorcode=</code>) &amp; Circle Code (<code>cricle=</code>) List
+              </h4>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+                {/* Operator List Table */}
+                <div className="table-wrap" style={{ border: '1px solid rgba(249,115,22,0.2)', borderRadius: 10, overflow: 'hidden' }}>
+                  <table className="table" style={{ margin: 0 }}>
+                    <thead>
+                      <tr>
+                        <th>Operator Name</th>
+                        <th>Operator Code</th>
+                        <th>Service Type</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {OPERATOR_CODE_LIST.map((op) => (
+                        <tr
+                          key={op.code}
+                          style={{ cursor: 'pointer' }}
+                          title="Click to test with this Operator Code"
+                          onClick={() => {
+                            setTestOpCode(op.code)
+                            navigator.clipboard?.writeText(op.code).catch(() => {})
+                            notify(`Operator Code "${op.code}" selected & copied!`)
+                          }}
+                        >
+                          <td style={{ fontWeight: 700 }}>{op.name}</td>
+                          <td>
+                            <code style={{ color: '#0d9488', fontWeight: 800 }}>{op.code}</code>
+                          </td>
+                          <td>
+                            <span style={{ color: op.type === 'DTH' ? '#7c3aed' : '#2563eb', fontWeight: 700 }}>
+                              {op.type}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Circle List Table */}
+                <div className="table-wrap" style={{ border: '1px solid rgba(249,115,22,0.2)', borderRadius: 10, overflow: 'hidden', maxHeight: 420, overflowY: 'auto' }}>
+                  <table className="table" style={{ margin: 0 }}>
+                    <thead>
+                      <tr>
+                        <th>Circle Name</th>
+                        <th>Circle Code</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {CIRCLE_CODE_LIST.map((c) => (
+                        <tr
+                          key={c.code}
+                          style={{ cursor: 'pointer' }}
+                          title="Click to test with this Circle Code"
+                          onClick={() => {
+                            setTestCircleCode(c.code)
+                            navigator.clipboard?.writeText(c.code).catch(() => {})
+                            notify(`Circle Code "${c.code}" selected & copied!`)
+                          }}
+                        >
+                          <td style={{ fontWeight: 700 }}>{c.name}</td>
+                          <td>
+                            <code style={{ color: '#0d9488', fontWeight: 800 }}>{c.code}</code>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* cURL Snippet */}
           <h4 style={{ fontSize: 13, fontWeight: 800, color: '#431407', marginBottom: 8 }}>
             cURL Request Snippet
@@ -349,15 +478,44 @@ export default function PlanApiDocsPage() {
             <h4 style={{ fontSize: 13, fontWeight: 800, color: '#431407', margin: '0 0 10px 0' }}>
               ⚡ Interactive Sandbox (Try It Live)
             </h4>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
-              <input
-                type="text"
-                className="input"
-                placeholder="Test Mobile / VC Number"
-                value={testMobile}
-                onChange={(e) => setTestMobile(e.target.value)}
-                style={{ maxWidth: 260 }}
-              />
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+              {activeTab === 'plans' ? (
+                <>
+                  <select
+                    className="select"
+                    value={testOpCode}
+                    onChange={(e) => setTestOpCode(e.target.value)}
+                    style={{ maxWidth: 210 }}
+                  >
+                    {OPERATOR_CODE_LIST.filter(op => op.type === 'Mobile').map(op => (
+                      <option key={op.code} value={op.code}>
+                        {op.name} ({op.code})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select"
+                    value={testCircleCode}
+                    onChange={(e) => setTestCircleCode(e.target.value)}
+                    style={{ maxWidth: 260 }}
+                  >
+                    {CIRCLE_CODE_LIST.map(c => (
+                      <option key={c.code} value={c.code}>
+                        {c.name} ({c.code})
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Test Mobile / VC Number"
+                  value={testMobile}
+                  onChange={(e) => setTestMobile(e.target.value)}
+                  style={{ maxWidth: 260 }}
+                />
+              )}
               <button
                 type="button"
                 className="btn primary"

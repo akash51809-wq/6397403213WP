@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const browserManager = require('../browserManager');
+const ezytmAccountService = require('./ezytmAccountService');
+const { submitEzytmPage } = require('./ezytmHttpHelper');
 const logger = require('./logger');
 
 const DTH_CACHE_FILE = path.join(__dirname, '..', 'data', 'dth_cache.json');
@@ -26,25 +28,83 @@ const dthCache = loadDthCache();
 
 const DTH_OPERATOR_MAP = {
   '24': { code: '24', name: 'Airtel Digital TV', dropdownValue: '24' },
+  'ATDTH': { code: '24', name: 'Airtel DTH', dropdownValue: '24' },
   '25': { code: '25', name: 'Dish TV', dropdownValue: '25' },
+  'DISHTV': { code: '25', name: 'Dish TV', dropdownValue: '25' },
   '27': { code: '27', name: 'Sun Direct', dropdownValue: '27' },
+  'SUNDTH': { code: '27', name: 'Sun Direct', dropdownValue: '27' },
   '28': { code: '28', name: 'TATA Sky', dropdownValue: '28' },
+  'TATASKY': { code: '28', name: 'Tata Sky', dropdownValue: '28' },
   '21': { code: '28', name: 'TATA Sky', dropdownValue: '28' }, // Common alias
-  '29': { code: '29', name: 'Videocon D2H', dropdownValue: '29' }
+  '29': { code: '29', name: 'Videocon D2H', dropdownValue: '29' },
+  'VDDTH': { code: '29', name: 'Videocon D2H', dropdownValue: '29' }
 };
 
 function resolveDthOpCode(opCode) {
   if (!opCode) return '28'; // Default Tata Sky
   const clean = String(opCode).trim().toLowerCase();
+  const upper = clean.toUpperCase();
 
+  if (DTH_OPERATOR_MAP[upper]) return DTH_OPERATOR_MAP[upper].dropdownValue;
   if (DTH_OPERATOR_MAP[clean]) return DTH_OPERATOR_MAP[clean].dropdownValue;
-  if (clean.includes('airtel')) return '24';
+  if (clean.includes('airtel') || upper === 'ATDTH') return '24';
   if (clean.includes('dish')) return '25';
   if (clean.includes('sun')) return '27';
   if (clean.includes('tata') || clean.includes('sky') || clean.includes('play')) return '28';
-  if (clean.includes('videocon') || clean.includes('d2h')) return '29';
+  if (clean.includes('videocon') || clean.includes('d2h') || upper === 'VDDTH') return '29';
 
   return '28';
+}
+
+async function scrapeDthInfoHttp(cleanNumber, dropdownVal = '28') {
+  const { html, account } = await submitEzytmPage('/DTHinfoDetails.aspx', (params) => {
+    params.append('ctl00$ContentPlaceHolder1$DTHopertaorinfo', String(dropdownVal));
+    params.append('ctl00$ContentPlaceHolder1$DTHMobileno', cleanNumber);
+  }, 1500);
+
+  const extractSpan = (idSuffix) =>
+    html.match(new RegExp(`id="[^"]*${idSuffix}"[^>]*>([^<]*)<`, 'i'))?.[1]?.trim() || '';
+
+  const opName = extractSpan('Operatorname');
+  const vc = extractSpan('VC') || cleanNumber;
+  const name = extractSpan('Name');
+  const mobile = extractSpan('Mobileno');
+  const balance = extractSpan('Balance');
+  const monthly = extractSpan('Monthly');
+  const duedate = extractSpan('Duedate');
+  const plan = extractSpan('plan');
+  const address = extractSpan('Address');
+  const message = extractSpan('Message');
+
+  if (message === 'Invalid ID' || (!name && !balance && !monthly && message.includes('Invalid'))) {
+    return { error: '7', Message: 'Invalid VC or Operator' };
+  }
+
+  if (!name && !balance && !monthly && !plan) {
+    ezytmAccountService.recordAccountFailure(account.id, 'No DTH records returned').catch(() => {});
+    throw new Error('No DTH records returned from EzyTM HTTP');
+  }
+
+  ezytmAccountService.recordAccountSuccess(account.id).catch(() => {});
+  return {
+    error: '0',
+    DATA: {
+      VC: vc || cleanNumber,
+      Name: name || '',
+      Rmn: mobile || cleanNumber,
+      Balance: balance || '0.00',
+      Monthly: monthly || '',
+      'Next Recharge Date': duedate || '',
+      Plan: plan || '',
+      Address: address || '',
+      City: '',
+      District: '',
+      State: '',
+      'PIN Code': '',
+      Operator: opName || 'DTH'
+    },
+    Message: 'Offer Successfully Checked'
+  };
 }
 
 /**
@@ -68,18 +128,40 @@ async function fetchDthInfoDetails(dthNumber, opCode) {
     };
   }
 
-  // 2. Fetch live data
+  // 2. Fast Direct EzyTM HTTP Scrape (works without Playwright on Render)
   try {
-    const liveRes = await browserManager.fetchDthInfo(cleanNumber, dropdownVal);
-    if (liveRes && liveRes.error === "0") {
-      dthCache.set(cacheKey, liveRes);
+    const httpRes = await Promise.race([
+      scrapeDthInfoHttp(cleanNumber, dropdownVal),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('EzyTM DTH HTTP timeout')), 1500))
+    ]);
+    if (httpRes && httpRes.error === "0") {
+      dthCache.set(cacheKey, httpRes);
       saveDthCache(dthCache);
-      return liveRes;
-    } else if (liveRes && liveRes.error === "7") {
-      return liveRes;
+      return httpRes;
+    } else if (httpRes && httpRes.error === "7") {
+      return httpRes;
     }
-  } catch (liveErr) {
-    logger.warn('Live DTH scrape notice', { number: cleanNumber, error: liveErr.message });
+  } catch (httpErr) {
+    logger.warn('EzyTM HTTP DTH notice', { number: cleanNumber, error: httpErr.message });
+  }
+
+  // 3. Live Browser Scrape via EzyTM (if Playwright session is ready)
+  if (browserManager && typeof browserManager.hasReadySession === 'function' && browserManager.hasReadySession()) {
+    try {
+      const liveRes = await Promise.race([
+        browserManager.fetchDthInfo(cleanNumber, dropdownVal),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Browser DTH timeout')), 2000))
+      ]);
+      if (liveRes && liveRes.error === "0") {
+        dthCache.set(cacheKey, liveRes);
+        saveDthCache(dthCache);
+        return liveRes;
+      } else if (liveRes && liveRes.error === "7") {
+        return liveRes;
+      }
+    } catch (liveErr) {
+      logger.warn('Live DTH scrape notice', { number: cleanNumber, error: liveErr.message });
+    }
   }
 
   // 3. Fallback structure matching official sample

@@ -1,6 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const browserManager = require('../browserManager');
+const ezytmAccountService = require('./ezytmAccountService');
+const { submitEzytmPage } = require('./ezytmHttpHelper');
 const logger = require('./logger');
 
 const ROFFER_CACHE_FILE = path.join(__dirname, '..', 'data', 'roffer_cache.json');
@@ -141,7 +143,7 @@ function resolveRofferOperator(opCode, mobileNumber) {
   }
 
   // Airtel
-  if (['2', '02', 'airtel', 'bharti airtel'].includes(cleanOp)) {
+  if (['2', '02', 'at', 'airtel', 'bharti airtel'].includes(cleanOp)) {
     return { supported: true, dropdownValue: '2', operator: 'AIRTEL' };
   }
 
@@ -151,6 +153,39 @@ function resolveRofferOperator(opCode, mobileNumber) {
   }
 
   return null;
+}
+
+async function scrapeRofferHttp(cleanMobile, dropdownValue = '2') {
+  const { html, account } = await submitEzytmPage('/RofferData.aspx', (params) => {
+    params.append('ctl00$ContentPlaceHolder1$TxtRechMobLoo', cleanMobile);
+    params.append('ctl00$ContentPlaceHolder1$ddlMobRC', String(dropdownValue));
+  }, 1500);
+
+  const blocks = html.split(/class="[^"]*\bvalidity\b[^"]*"/i).slice(1);
+  const offers = [];
+  for (const block of blocks) {
+    const price = block.match(/class="[^"]*rchge-one[^"]*"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i)?.[1]?.replace(/<[^>]+>/g, '').trim() || '';
+    const desc = block.match(/class="[^"]*rchge-three[^"]*"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i)?.[1]?.replace(/<[^>]+>/g, '').trim() || '';
+    const comm = block.match(/class="[^"]*rchge-four[^"]*"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i)?.[1]?.replace(/<[^>]+>/g, '').trim() || '0';
+    if (price && desc) {
+      offers.push({
+        price,
+        commissionUnit: 'A',
+        ofrtext: desc,
+        logdesc: desc,
+        commissionAmount: comm || '0'
+      });
+    }
+  }
+
+  if (offers.length === 0) {
+    ezytmAccountService.recordAccountFailure(account.id, 'No EzyTM R-Offer records returned').catch(() => {});
+    throw new Error('No R-Offers returned from EzyTM HTTP');
+  }
+
+  ezytmAccountService.recordAccountSuccess(account.id).catch(() => {});
+  const msg = html.match(/id="ContentPlaceHolder1_Message"[^>]*>([^<]+)</i)?.[1]?.trim() || 'Offer Successfully Checked';
+  return { RDATA: offers, MESSAGE: msg };
 }
 
 /**
@@ -210,25 +245,52 @@ async function fetchRofferDetails(mobileNumber, opCode) {
     };
   }
 
-  // 3. Live scrape
+  // 3. Fast Direct EzyTM HTTP Scrape (works without Playwright on Render)
   try {
-    const liveResult = await browserManager.fetchRoffer(cleanMobile, opDetails.dropdownValue);
-
-    if (liveResult && liveResult.RDATA && liveResult.RDATA.length > 0) {
+    const httpRes = await Promise.race([
+      scrapeRofferHttp(cleanMobile, opDetails.dropdownValue),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('EzyTM R-Offer HTTP timeout')), 1500))
+    ]);
+    if (httpRes && httpRes.RDATA && httpRes.RDATA.length > 0) {
       const resultObj = {
         ERROR: "0",
         STATUS: "1",
         MOBILENO: cleanMobile,
-        RDATA: liveResult.RDATA,
-        MESSAGE: liveResult.MESSAGE || "Offer Successfully Checked"
+        RDATA: httpRes.RDATA,
+        MESSAGE: httpRes.MESSAGE || "Offer Successfully Checked"
       };
-
       rofferCache.set(cacheKey, resultObj);
       saveRofferCache(rofferCache);
       return resultObj;
     }
-  } catch (liveErr) {
-    logger.warn('Live R-Offer scrape notice', { mobile: cleanMobile, error: liveErr.message });
+  } catch (httpErr) {
+    logger.warn('EzyTM HTTP R-Offer notice', { mobile: cleanMobile, error: httpErr.message });
+  }
+
+  // 4. Live Browser Scrape via EzyTM (if Playwright session is ready)
+  if (browserManager && typeof browserManager.hasReadySession === 'function' && browserManager.hasReadySession()) {
+    try {
+      const liveResult = await Promise.race([
+        browserManager.fetchRoffer(cleanMobile, opDetails.dropdownValue),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Browser R-Offer timeout')), 2000))
+      ]);
+
+      if (liveResult && liveResult.RDATA && liveResult.RDATA.length > 0) {
+        const resultObj = {
+          ERROR: "0",
+          STATUS: "1",
+          MOBILENO: cleanMobile,
+          RDATA: liveResult.RDATA,
+          MESSAGE: liveResult.MESSAGE || "Offer Successfully Checked"
+        };
+
+        rofferCache.set(cacheKey, resultObj);
+        saveRofferCache(rofferCache);
+        return resultObj;
+      }
+    } catch (liveErr) {
+      logger.warn('Live R-Offer scrape notice', { mobile: cleanMobile, error: liveErr.message });
+    }
   }
 
   // 4. Default / Fallback Offers based on Operator

@@ -8,37 +8,43 @@ export default function PlanBrowsePage() {
   const navigate = useNavigate()
 
   const [operators, setOperators] = useState([
-    { code: '2', name: 'Airtel' },
-    { code: '11', name: 'Jio' },
-    { code: '6', name: 'VI' },
-    { code: '4', name: 'BSNL' }
+    { code: 'AT', name: 'Airtel' },
+    { code: 'BSNL', name: 'BSNL' },
+    { code: 'JIO', name: 'JIO' },
+    { code: 'VI', name: 'Vi' }
   ])
 
   const [circles, setCircles] = useState([
-    { code: '70', name: 'Rajasthan' },
-    { code: '54', name: 'UP East' },
-    { code: '97', name: 'UP West' },
-    { code: '10', name: 'Delhi NCR' },
-    { code: '92', name: 'Mumbai' },
-    { code: '90', name: 'Maharashtra' },
-    { code: '52', name: 'Bihar & Jharkhand' },
-    { code: '98', name: 'Gujarat' },
-    { code: '93', name: 'Madhya Pradesh' },
-    { code: '02', name: 'Punjab' },
-    { code: '96', name: 'Haryana' },
-    { code: '31', name: 'Kolkata' },
-    { code: '51', name: 'West Bengal' },
-    { code: '06', name: 'Karnataka' },
-    { code: '49', name: 'Andhra Pradesh & Telangana' },
-    { code: '94', name: 'Tamil Nadu' },
-    { code: '40', name: 'Chennai' },
-    { code: '95', name: 'Kerala' },
-    { code: '53', name: 'Odisha' },
-    { code: '56', name: 'Assam' }
+    { code: 'AP', name: 'Andhra Pradesh & Telangana' },
+    { code: 'AS', name: 'Assam' },
+    { code: 'BR', name: 'Bihar & Jharkhand' },
+    { code: 'DL', name: 'Delhi' },
+    { code: 'GJ', name: 'Gujarat' },
+    { code: 'HP', name: 'Himachal Pradesh' },
+    { code: 'HR', name: 'Haryana' },
+    { code: 'JK', name: 'Jammu and Kashmir' },
+    { code: 'KL', name: 'Kerala & Lakshadweep' },
+    { code: 'KA', name: 'Karnataka' },
+    { code: 'KO', name: 'Kolkata' },
+    { code: 'MH', name: 'Maharashtra & Goa' },
+    { code: 'MP', name: 'Madhya Pradesh & Chhattisgarh' },
+    { code: 'MU', name: 'Mumbai' },
+    { code: 'NE', name: 'North East' },
+    { code: 'OR', name: 'Odisha' },
+    { code: 'PB', name: 'Punjab' },
+    { code: 'RJ', name: 'Rajasthan' },
+    { code: 'TN', name: 'Tamil Nadu' },
+    { code: 'UE', name: 'Uttar Pradesh (East)' },
+    { code: 'UW', name: 'Uttar Pradesh (West)' },
+    { code: 'WB', name: 'West Bengal' },
+    { code: 'GB', name: 'Ghaziabad & Noida' },
+    { code: 'JH', name: 'Jharkhand' },
+    { code: 'OTH', name: 'All Circle' },
+    { code: 'CG', name: 'Chhattisgarh' }
   ])
 
-  const [selectedOp, setSelectedOp] = useState('2')
-  const [selectedCircle, setSelectedCircle] = useState('70')
+  const [selectedOp, setSelectedOp] = useState('AT')
+  const [selectedCircle, setSelectedCircle] = useState('UE')
   const [activeCategory, setActiveCategory] = useState('ALL')
   const [searchTerm, setSearchTerm] = useState('')
   const [loading, setLoading] = useState(false)

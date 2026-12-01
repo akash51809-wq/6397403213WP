@@ -188,6 +188,7 @@ async function setOperator(mobile, data) {
     circle,
     opcode,
     circleCode,
+    source: data.source || 'seriesEngine',
     cached_at: new Date().toISOString(),
     expires_at,
     cached: true

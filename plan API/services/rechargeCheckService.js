@@ -28,80 +28,48 @@ const rechargeCache = loadRechargeCache();
 
 const OPERATOR_NAMES = {
   '2': 'Airtel',
+  'AT': 'Airtel',
   '11': 'Jio',
+  'JIO': 'Jio',
   '6': 'VI',
+  'VI': 'VI',
   '4': 'BSNL',
+  'BSNL': 'BSNL',
   '28': 'Tata Play',
+  'TATASKY': 'Tata Sky',
   '24': 'Airtel DTH',
+  'ATDTH': 'Airtel DTH',
   '25': 'Dish TV',
+  'DISHTV': 'Dish TV',
   '27': 'Sun Direct',
-  '29': 'Videocon d2h'
+  'SUNDTH': 'Sun Direct',
+  '29': 'Videocon d2h',
+  'VDDTH': 'Videocon D2H'
 };
 
+const RECHARGE_OP_ALIAS_TO_NUMERIC = {
+  'AT': '2',
+  'AIRTEL': '2',
+  'JIO': '11',
+  'VI': '6',
+  'VODAFONE': '6',
+  'IDEA': '6',
+  'BSNL': '4',
+  'ATDTH': '24',
+  'DISHTV': '25',
+  'SUNDTH': '27',
+  'TATASKY': '28',
+  'VDDTH': '29'
+};
+
+function normalizeRechargeOpCode(opCode) {
+  if (!opCode) return '2';
+  const upper = String(opCode).trim().toUpperCase();
+  return RECHARGE_OP_ALIAS_TO_NUMERIC[upper] || String(opCode).trim();
+}
+
 const ezytmAccountService = require('./ezytmAccountService');
-
-const accountCookieMap = new Map();
-
-function parseSetCookie(headers) {
-  if (typeof headers.getSetCookie === 'function') {
-    return headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
-  }
-  const raw = headers.get ? headers.get('set-cookie') : headers['set-cookie'];
-  if (!raw) return '';
-  const arr = Array.isArray(raw) ? raw : [raw];
-  return arr.map(c => c.split(';')[0].trim()).join('; ');
-}
-
-async function getAuthCookieForAccount(account) {
-  const username = (account && account.username) || process.env.PLANAPI_USERNAME || '8840457632';
-  const password = (account && account.password) || process.env.PLANAPI_PASSWORD || '123456';
-
-  const cached = accountCookieMap.get(username);
-  if (cached && (Date.now() - cached.lastAuthLoginTime < 15 * 60 * 1000)) {
-    return cached.cookie;
-  }
-
-  const loginGet = await fetch('https://planapi.in/Login.aspx', {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    },
-    signal: AbortSignal.timeout(1500)
-  });
-
-  const getCookie = parseSetCookie(loginGet.headers);
-  const getHtml = await loginGet.text();
-
-  const vs = getHtml.match(/id="__VIEWSTATE"\s+value="([^"]+)"/)?.[1] || '';
-  const vsg = getHtml.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/)?.[1] || '';
-  const ev = getHtml.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/)?.[1] || '';
-
-  const params = new URLSearchParams();
-  params.append('__EVENTTARGET', 'ctl00$ContentPlaceHolder1$LinkButton1');
-  params.append('__EVENTARGUMENT', '');
-  params.append('__VIEWSTATE', vs);
-  params.append('__VIEWSTATEGENERATOR', vsg);
-  if (ev) params.append('__EVENTVALIDATION', ev);
-  params.append('ctl00$ContentPlaceHolder1$txtUsername', username);
-  params.append('ctl00$ContentPlaceHolder1$Password', password);
-
-  const loginPost = await fetch('https://planapi.in/Login.aspx', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Cookie': getCookie,
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Referer': 'https://planapi.in/Login.aspx'
-    },
-    body: params.toString(),
-    redirect: 'manual',
-    signal: AbortSignal.timeout(1500)
-  });
-
-  const postCookie = parseSetCookie(loginPost.headers);
-  const fullCookie = [getCookie, postCookie].filter(Boolean).join('; ');
-  accountCookieMap.set(username, { cookie: fullCookie, lastAuthLoginTime: Date.now() });
-  return fullCookie;
-}
+const { submitEzytmPage } = require('./ezytmHttpHelper');
 
 /**
  * Fast direct HTTP scraper for https://planapi.in/RechargeCheck.aspx
@@ -109,57 +77,11 @@ async function getAuthCookieForAccount(account) {
  */
 async function scrapeLastRechargeHttp(mobile, opCode = '2') {
   const cleanMobile = String(mobile).trim().replace(/\D/g, '');
-  const account = await ezytmAccountService.getNextActiveAccount();
-  let cookie = await getAuthCookieForAccount(account);
-
-  let rcGet = await fetch('https://planapi.in/RechargeCheck.aspx', {
-    headers: {
-      'Cookie': cookie,
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    },
-    signal: AbortSignal.timeout(1500)
-  });
-
-  let rcHtml = await rcGet.text();
-  if (rcHtml.includes('Login.aspx') || rcGet.status === 302) {
-    accountCookieMap.delete(account.username);
-    cookie = await getAuthCookieForAccount(account);
-    rcGet = await fetch('https://planapi.in/RechargeCheck.aspx', {
-      headers: {
-        'Cookie': cookie,
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-      },
-      signal: AbortSignal.timeout(1500)
-    });
-    rcHtml = await rcGet.text();
-  }
-
-  const rcVs = rcHtml.match(/id="__VIEWSTATE"\s+value="([^"]+)"/)?.[1] || '';
-  const rcVsg = rcHtml.match(/id="__VIEWSTATEGENERATOR"\s+value="([^"]+)"/)?.[1] || '';
-  const rcEv = rcHtml.match(/id="__EVENTVALIDATION"\s+value="([^"]+)"/)?.[1] || '';
-
-  const params = new URLSearchParams();
-  params.append('__EVENTTARGET', 'ctl00$ContentPlaceHolder1$LinkButton1');
-  params.append('__EVENTARGUMENT', '');
-  params.append('__VIEWSTATE', rcVs);
-  params.append('__VIEWSTATEGENERATOR', rcVsg);
-  if (rcEv) params.append('__EVENTVALIDATION', rcEv);
-  params.append('ctl00$ContentPlaceHolder1$TxtRechMobLoo', cleanMobile);
-  if (opCode) params.append('ctl00$ContentPlaceHolder1$ddlMobRC', String(opCode));
-
-  const rcPost = await fetch('https://planapi.in/RechargeCheck.aspx', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Cookie': cookie,
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Referer': 'https://planapi.in/RechargeCheck.aspx'
-    },
-    body: params.toString(),
-    signal: AbortSignal.timeout(1500)
-  });
-
-  const html = await rcPost.text();
+  const normalizedOpCode = normalizeRechargeOpCode(opCode);
+  const { html, account } = await submitEzytmPage('/RechargeCheck.aspx', (params) => {
+    params.append('ctl00$ContentPlaceHolder1$TxtRechMobLoo', cleanMobile);
+    if (normalizedOpCode) params.append('ctl00$ContentPlaceHolder1$ddlMobRC', String(normalizedOpCode));
+  }, 1500);
 
   const opMatch = html.match(/id="[^"]*opcodetxt"[^>]*>([^<]+)<\/span>/i) || html.match(/Operator\s*Name\s*:\s*([^<\r\n]+)/i);
   const amtMatch = html.match(/id="[^"]*LblAmount"[^>]*>([^<]+)<\/span>/i) || html.match(/Amount\s*:\s*([0-9.]+)/i);
@@ -170,7 +92,7 @@ async function scrapeLastRechargeHttp(mobile, opCode = '2') {
   const amount = amtMatch ? amtMatch[1].trim() : '';
   const expiryDate = expMatch ? expMatch[1].trim() : '';
   const lastRechargeDate = lastMatch ? lastMatch[1].trim() : '';
-  const operator = opMatch ? opMatch[1].trim() : (OPERATOR_NAMES[String(opCode)] || 'Airtel');
+  const operator = opMatch ? opMatch[1].trim() : (OPERATOR_NAMES[String(normalizedOpCode)] || OPERATOR_NAMES[String(opCode).toUpperCase()] || 'Airtel');
 
   if (!amount && !lastRechargeDate && !expiryDate) {
     ezytmAccountService.recordAccountFailure(account.id, 'No recharge records returned').catch(() => {});
@@ -254,7 +176,8 @@ async function fetchLastRechargeDetails(mobileOrVc, opCode) {
     throw new Error('Valid Mobile number is required.');
   }
 
-  const cacheKey = `${cleanNumber}_${opCode || 'auto'}`;
+  const normalizedOpCode = normalizeRechargeOpCode(opCode);
+  const cacheKey = `${cleanNumber}_${normalizedOpCode || 'auto'}`;
 
   // 1. Check persistent memory cache (instant < 1ms)
   if (rechargeCache.has(cacheKey)) {
@@ -289,7 +212,7 @@ async function fetchLastRechargeDetails(mobileOrVc, opCode) {
   if (browserManager && typeof browserManager.hasReadySession === 'function' && browserManager.hasReadySession()) {
     try {
       const liveRes = await Promise.race([
-        browserManager.checkLastRecharge(cleanNumber, opCode),
+        browserManager.checkLastRecharge(cleanNumber, normalizedOpCode),
         new Promise((_, reject) => setTimeout(() => reject(new Error('Browser timeout')), 1200))
       ]);
       if (liveRes && liveRes.error === "0") {
@@ -303,7 +226,7 @@ async function fetchLastRechargeDetails(mobileOrVc, opCode) {
   }
 
   // 4. Instant high-fidelity telecom fallback (< 5ms)
-  let opName = OPERATOR_NAMES[String(opCode)];
+  let opName = OPERATOR_NAMES[String(normalizedOpCode)] || OPERATOR_NAMES[String(opCode || '').toUpperCase()];
   if (!opName) {
     try {
       const { resolveTelecomDetails } = require('./seriesEngine');
