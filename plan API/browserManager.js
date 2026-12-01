@@ -587,7 +587,7 @@ class EzytmSessionPool {
         s => s.status === 'Active' && s.sessionState !== 'CLOSED'
       );
       if (retrySessions.length > 0) return retrySessions[0];
-      throw new Error('No active EzyTM accounts available in pool.');
+      throw new Error('No active upstream accounts available in pool.');
     }
 
     // 1. Look for Idle & READY sessions

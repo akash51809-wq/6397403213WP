@@ -80,3 +80,21 @@ test('4. PlanApiDocsPage.jsx displays exact Operator & Circle Code tables in Mob
     assert.ok(docsSrc.includes(`code: '${cCode}'`), `PlanApiDocsPage must list circle code ${cCode}`);
   }
 });
+
+test('5. White-label security: User panel JSX and public API responses never reveal ezytm, ihacker, or planapi.in', () => {
+  const planDir = path.join(ROOT, 'whatsapp-dashboard', 'src', 'pages', 'plan');
+  const planFiles = fs.readdirSync(planDir).filter(f => f.endsWith('.jsx'));
+  for (const file of planFiles) {
+    const content = fs.readFileSync(path.join(planDir, file), 'utf8');
+    assert.ok(!/ezytm/i.test(content), `${file} must NOT reveal EzyTM`);
+    assert.ok(!/ihacker/i.test(content), `${file} must NOT reveal iHacker`);
+    assert.ok(!/planapi\.in/i.test(content), `${file} must NOT reveal planapi.in`);
+  }
+
+  const settingsSrc = fs.readFileSync(path.join(ROOT, 'whatsapp-dashboard', 'src', 'pages', 'admin', 'SettingsPage.jsx'), 'utf8');
+  assert.ok(!/ezytm/i.test(settingsSrc), 'SettingsPage.jsx main bundle must NOT include EzyTM references');
+  assert.ok(!/ihacker/i.test(settingsSrc), 'SettingsPage.jsx main bundle must NOT include iHacker references');
+
+  const routerSrc = fs.readFileSync(path.join(ROOT, 'planRouter.js'), 'utf8');
+  assert.ok(routerSrc.includes('source: _omitSource'), 'planRouter /api/lookup/operator must strip internal source before returning JSON');
+});

@@ -78,10 +78,10 @@ export default function PlanApiDocsPage() {
   const endpoints = {
     operator: {
       name: 'Operator & Circle Fetch API',
-      sourceBadge: 'iHacker Live Lookup',
+      sourceBadge: 'Live Telecom Lookup',
       path: '/api/Mobile/OperatorFetchNew',
       method: 'GET / POST',
-      desc: 'High-speed telecom operator and circle detection by 10-digit mobile number (Powered by iHacker Live Lookup).',
+      desc: 'High-speed telecom operator and circle detection by 10-digit mobile number.',
       params: [
         { name: 'ApiUserID', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'token', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
@@ -101,7 +101,7 @@ export default function PlanApiDocsPage() {
     },
     plans: {
       name: 'Mobile Plans Fetch API',
-      sourceBadge: 'Database Saved Plans',
+      sourceBadge: 'Saved Plan Database',
       path: '/api/Mobile/Operatorplan',
       method: 'GET / POST',
       desc: 'Query categorized recharge plans (FULLTT, DATA, SMS, Romaing, FRC, STV) from saved database by operatorcode and cricle.',
@@ -126,10 +126,10 @@ export default function PlanApiDocsPage() {
     },
     roffer: {
       name: 'R-Offer (Best Offers) API',
-      sourceBadge: 'EzyTM Live API',
+      sourceBadge: 'Live Offer Engine',
       path: '/api/Mobile/RofferCheck',
       method: 'GET / POST',
-      desc: 'Query live segmented best customized recharge offers for specific customer SIM cards via EzyTM.',
+      desc: 'Query live segmented best customized recharge offers for specific customer SIM cards.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
@@ -150,11 +150,11 @@ export default function PlanApiDocsPage() {
     },
     dth: {
       name: 'DTH Customer Info API',
-      sourceBadge: 'EzyTM Live API',
+      sourceBadge: 'Live DTH Verification',
       path: '/api/Mobile/DthInfoWithLastRechargeDate',
       altPath: '/DTHinfoDetails.aspx',
       method: 'GET / POST',
-      desc: 'Query customer account balance, monthly pack amount, and next due date for DTH subscriber numbers via EzyTM.',
+      desc: 'Query customer account balance, monthly pack amount, and next due date for DTH subscriber numbers.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
@@ -177,11 +177,11 @@ export default function PlanApiDocsPage() {
     },
     recharge: {
       name: 'Last Recharge Check API',
-      sourceBadge: 'EzyTM Live API',
+      sourceBadge: 'Live Recharge Verify',
       path: '/RechargeCheck.aspx',
       altPath: '/api/Mobile/RechargeCheck',
       method: 'GET / POST',
-      desc: 'Verify previous recharge amount, transaction date, customer name, and active plan expiry date via EzyTM.',
+      desc: 'Verify previous recharge amount, transaction date, customer name, and active plan expiry date for any mobile or DTH number.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number or Member ID (or ApiUserID)' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (or token)' },

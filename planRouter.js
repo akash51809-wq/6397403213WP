@@ -339,11 +339,19 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
       await operatorCacheService.setOperator(cleanMobile, result);
     }
 
+    // Strip internal upstream provider identifiers before returning to user panel
+    const {
+      source: _omitSource,
+      engine: _omitEngine,
+      operatorLogo: _omitLogo,
+      ...publicResult
+    } = result || {};
+
     const elapsedMs = (performance.now() - t0).toFixed(4);
     res.json({
       success: true,
       data: {
-        ...result,
+        ...publicResult,
         responseTime: `${elapsedMs} ms`
       }
     });
@@ -448,7 +456,7 @@ function checkIsAdminUser(req, res) {
   return true;
 }
 
-router.get(['/api/settings/ezytm', '/api/admin/ezytm-accounts'], authRequired, async (req, res) => {
+router.get(['/api/settings/ezytm', '/api/admin/ezytm-accounts', '/api/admin/plan-pool'], authRequired, async (req, res) => {
   if (!checkIsAdminUser(req, res)) return;
   try {
     const accounts = await ezytmAccountService.getAllAccounts();
@@ -458,39 +466,39 @@ router.get(['/api/settings/ezytm', '/api/admin/ezytm-accounts'], authRequired, a
   }
 });
 
-router.post(['/api/settings/ezytm', '/api/admin/ezytm-accounts'], authRequired, async (req, res) => {
+router.post(['/api/settings/ezytm', '/api/admin/ezytm-accounts', '/api/admin/plan-pool'], authRequired, async (req, res) => {
   if (!checkIsAdminUser(req, res)) return;
   try {
     const username = String(req.body.username || req.body.userId || '').trim();
     const password = String(req.body.password || '').trim();
-    const label = req.body.label ? String(req.body.label).trim() : `EzyTM (${username})`;
+    const label = req.body.label ? String(req.body.label).trim() : `Pool (${username})`;
 
     if (!username || !password) {
       return res.status(400).json({ success: false, message: 'User ID (Mobile No) and Password are required.' });
     }
 
     const account = await ezytmAccountService.addAccount({ username, password, label });
-    res.json({ success: true, message: 'EzyTM Account added to rotation pool successfully!', account });
+    res.json({ success: true, message: 'Pool Account added to rotation pool successfully!', account });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }
 });
 
-router.all(['/api/settings/ezytm/:id/toggle', '/api/admin/ezytm-accounts/:id/toggle'], authRequired, async (req, res) => {
+router.all(['/api/settings/ezytm/:id/toggle', '/api/admin/ezytm-accounts/:id/toggle', '/api/admin/plan-pool/:id/toggle'], authRequired, async (req, res) => {
   if (!checkIsAdminUser(req, res)) return;
   try {
     const updated = await ezytmAccountService.toggleAccountStatus(req.params.id);
-    res.json({ success: true, message: 'EzyTM Account status updated!', account: updated });
+    res.json({ success: true, message: 'Pool Account status updated!', account: updated });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }
 });
 
-router.delete(['/api/settings/ezytm/:id', '/api/admin/ezytm-accounts/:id'], authRequired, async (req, res) => {
+router.delete(['/api/settings/ezytm/:id', '/api/admin/ezytm-accounts/:id', '/api/admin/plan-pool/:id'], authRequired, async (req, res) => {
   if (!checkIsAdminUser(req, res)) return;
   try {
     await ezytmAccountService.deleteAccount(req.params.id);
-    res.json({ success: true, message: 'EzyTM Account removed from rotation pool.' });
+    res.json({ success: true, message: 'Pool Account removed from rotation pool.' });
   } catch (err) {
     res.status(400).json({ success: false, message: err.message });
   }

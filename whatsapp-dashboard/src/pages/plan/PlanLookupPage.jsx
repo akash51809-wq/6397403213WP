@@ -69,7 +69,7 @@ export default function PlanLookupPage() {
     <div className="content">
       <div className="hero">
         <div>
-          <span className="eyebrow" style={{ color: '#ea580c' }}>SERIES ENGINE DISCOVERY</span>
+          <span className="eyebrow" style={{ color: '#ea580c' }}>TELECOM DISCOVERY ENGINE</span>
           <h1>Operator & Circle Lookup</h1>
           <p>Instant Indian Telecom HLR/MSC mobile series detection with operator code & telecom circle mapping.</p>
         </div>

@@ -228,7 +228,7 @@ export default function PlanRechargePage() {
                   borderBottom: '1px solid rgba(249,115,22,0.15)'
                 }}>
                   <span style={{ fontSize: 13, fontWeight: 800, color: '#c2410c' }}>
-                    EzyTM Last Recharge Details
+                    Last Recharge Verification Details
                   </span>
                   <span style={{
                     padding: '3px 10px',
