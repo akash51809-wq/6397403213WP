@@ -81,7 +81,7 @@ async function scrapeLastRechargeHttp(mobile, opCode = '2') {
   const { html, account } = await submitEzytmPage('/RechargeCheck.aspx', (params) => {
     params.append('ctl00$ContentPlaceHolder1$TxtRechMobLoo', cleanMobile);
     if (normalizedOpCode) params.append('ctl00$ContentPlaceHolder1$ddlMobRC', String(normalizedOpCode));
-  }, 1500);
+  }, 4500);
 
   const opMatch = html.match(/id="[^"]*opcodetxt"[^>]*>([^<]+)<\/span>/i) || html.match(/Operator\s*Name\s*:\s*([^<\r\n]+)/i);
   const amtMatch = html.match(/id="[^"]*LblAmount"[^>]*>([^<]+)<\/span>/i) || html.match(/Amount\s*:\s*([0-9.]+)/i);
@@ -191,11 +191,11 @@ async function fetchLastRechargeDetails(mobileOrVc, opCode) {
     }
   }
 
-  // 2. Fast live scrape attempt with strict 1200ms timeout
+  // 2. Fast live scrape attempt with 5.5s timeout
   try {
     const httpRes = await Promise.race([
       scrapeLastRechargeHttp(cleanNumber, opCode),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('Scrape timeout (1.2s exceeded)')), 1200))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Scrape timeout (5.5s exceeded)')), 5500))
     ]);
     if (httpRes && (httpRes.Amount || httpRes.LastRechargeDate)) {
       const normalized = normalizeRechargeResult(httpRes, cleanNumber, opCode);
@@ -259,8 +259,6 @@ async function fetchLastRechargeDetails(mobileOrVc, opCode) {
 
   const normalizedFallback = normalizeRechargeResult(fallbackResult, cleanNumber, opCode);
   normalizedFallback.isLive = false;
-  rechargeCache.set(cacheKey, normalizedFallback);
-  saveRechargeCache(rechargeCache);
   return normalizedFallback;
 }
 

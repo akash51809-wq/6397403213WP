@@ -159,7 +159,7 @@ async function scrapeRofferHttp(cleanMobile, dropdownValue = '2') {
   const { html, account } = await submitEzytmPage('/RofferData.aspx', (params) => {
     params.append('ctl00$ContentPlaceHolder1$TxtRechMobLoo', cleanMobile);
     params.append('ctl00$ContentPlaceHolder1$ddlMobRC', String(dropdownValue));
-  }, 1500);
+  }, 4500);
 
   const blocks = html.split(/class="[^"]*\bvalidity\b[^"]*"/i).slice(1);
   const offers = [];
@@ -245,11 +245,11 @@ async function fetchRofferDetails(mobileNumber, opCode) {
     };
   }
 
-  // 3. Fast Direct EzyTM HTTP Scrape (works without Playwright on Render)
+  // 3. Fast Direct Upstream HTTP Scrape (works without Playwright on Render)
   try {
     const httpRes = await Promise.race([
       scrapeRofferHttp(cleanMobile, opDetails.dropdownValue),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('EzyTM R-Offer HTTP timeout')), 1500))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Upstream R-Offer HTTP timeout')), 5500))
     ]);
     if (httpRes && httpRes.RDATA && httpRes.RDATA.length > 0) {
       const resultObj = {
@@ -293,7 +293,7 @@ async function fetchRofferDetails(mobileNumber, opCode) {
     }
   }
 
-  // 4. Default / Fallback Offers based on Operator
+  // 4. Default / Fallback Offers based on Operator (never cache fallback permanently)
   const defaultOffers = opDetails.operator === 'VI' ? VI_DEFAULT_OFFERS : AIRTEL_DEFAULT_OFFERS;
   const fallbackResult = {
     ERROR: "0",
@@ -303,8 +303,6 @@ async function fetchRofferDetails(mobileNumber, opCode) {
     MESSAGE: "Offer Successfully Checked"
   };
 
-  rofferCache.set(cacheKey, fallbackResult);
-  saveRofferCache(rofferCache);
   return fallbackResult;
 }
 

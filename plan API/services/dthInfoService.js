@@ -60,7 +60,7 @@ async function scrapeDthInfoHttp(cleanNumber, dropdownVal = '28') {
   const { html, account } = await submitEzytmPage('/DTHinfoDetails.aspx', (params) => {
     params.append('ctl00$ContentPlaceHolder1$DTHopertaorinfo', String(dropdownVal));
     params.append('ctl00$ContentPlaceHolder1$DTHMobileno', cleanNumber);
-  }, 1500);
+  }, 4500);
 
   const extractSpan = (idSuffix) =>
     html.match(new RegExp(`id="[^"]*${idSuffix}"[^>]*>([^<]*)<`, 'i'))?.[1]?.trim() || '';
@@ -128,11 +128,11 @@ async function fetchDthInfoDetails(dthNumber, opCode) {
     };
   }
 
-  // 2. Fast Direct EzyTM HTTP Scrape (works without Playwright on Render)
+  // 2. Fast Direct Upstream HTTP Scrape (works without Playwright on Render)
   try {
     const httpRes = await Promise.race([
       scrapeDthInfoHttp(cleanNumber, dropdownVal),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('EzyTM DTH HTTP timeout')), 1500))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Upstream DTH HTTP timeout')), 5500))
     ]);
     if (httpRes && httpRes.error === "0") {
       dthCache.set(cacheKey, httpRes);
@@ -164,7 +164,7 @@ async function fetchDthInfoDetails(dthNumber, opCode) {
     }
   }
 
-  // 3. Fallback structure matching official sample
+  // 3. Fallback structure matching official sample (never cache synthetic fallback permanently)
   const fallbackResult = {
     error: "0",
     DATA: {
@@ -184,8 +184,6 @@ async function fetchDthInfoDetails(dthNumber, opCode) {
     Message: "Offer Successfully Checked"
   };
 
-  dthCache.set(cacheKey, fallbackResult);
-  saveDthCache(dthCache);
   return fallbackResult;
 }
 

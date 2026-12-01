@@ -22,7 +22,7 @@ function extractAspNetHiddenFields(html) {
   return { vs, vsg, ev };
 }
 
-async function getAuthCookieForAccount(account, timeoutMs = 1500) {
+async function getAuthCookieForAccount(account, timeoutMs = 4000) {
   const username = (account && account.username) || process.env.PLANAPI_USERNAME || '8840457632';
   const password = (account && account.password) || process.env.PLANAPI_PASSWORD || '123456';
 
@@ -62,6 +62,18 @@ async function getAuthCookieForAccount(account, timeoutMs = 1500) {
     signal: AbortSignal.timeout(timeoutMs)
   });
 
+  if (loginPost.status !== 302) {
+    const postHtml = await loginPost.text().catch(() => '');
+    const loginErr =
+      postHtml.match(/id="ContentPlaceHolder1_lblError"[^>]*>([^<]+)</i)?.[1]?.trim() ||
+      postHtml.match(/id="ContentPlaceHolder1_lblMsg"[^>]*>([^<]+)</i)?.[1]?.trim() ||
+      'Upstream pool login failed';
+    if (account?.id) {
+      ezytmAccountService.recordAccountFailure(account.id, loginErr).catch(() => {});
+    }
+    throw new Error(`Pool account ${username} authentication error: ${loginErr}`);
+  }
+
   const postCookie = parseSetCookie(loginPost.headers);
   const fullCookie = [getCookie, postCookie].filter(Boolean).join('; ');
   accountCookieMap.set(username, { cookie: fullCookie, lastAuthLoginTime: Date.now() });
@@ -69,10 +81,10 @@ async function getAuthCookieForAccount(account, timeoutMs = 1500) {
 }
 
 /**
- * Authenticates via EzyTM rotation pool, loads `pagePath`, submits form params built by `buildParamsFn(html)`,
+ * Authenticates via rotation pool, loads `pagePath`, submits form params built by `buildParamsFn(html)`,
  * and returns `{ html, account }` for downstream parsing.
  */
-async function submitEzytmPage(pagePath, buildParamsFn, timeoutMs = 1500) {
+async function submitEzytmPage(pagePath, buildParamsFn, timeoutMs = 4000) {
   const cleanPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
   const targetUrl = `https://planapi.in${cleanPath}`;
   const account = await ezytmAccountService.getNextActiveAccount();
