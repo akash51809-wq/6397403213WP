@@ -2317,35 +2317,47 @@ router.post('/api/devices/pairing-code', authRequired, async (req, res) => {
     const cleanPhone = rawPhone.length === 10 ? `91${rawPhone}` : (rawPhone.startsWith('91') && rawPhone.length === 12 ? rawPhone : rawPhone);
     const isRoleAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
     const { getUserSession, startUserSession } = require('./userSessions');
+    const { isWsOpen } = require('./utils/waSocketHelper');
 
     let sock = null;
     if (isRoleAdmin && slot === 1) {
       const indexMod = require('./index');
-      sock = typeof indexMod.getActiveAdminSocket === 'function' ? indexMod.getActiveAdminSocket() : global.__waAdminSocket;
-      if (!sock || typeof sock.requestPairingCode !== 'function') {
+      const getCandidateAdminSock = () => (typeof indexMod.getPairingAdminSocket === 'function' ? indexMod.getPairingAdminSocket() : null) || global.__waAdminSocket;
+      sock = getCandidateAdminSock();
+      const needsFreshAdminSock = !sock || sock.__waClosed || Boolean(sock.user?.id) || !sock.ws || !isWsOpen(sock.ws) || typeof sock.requestPairingCode !== 'function';
+      if (needsFreshAdminSock) {
         if (typeof indexMod.startBot === 'function') await indexMod.startBot(true);
         let waited = 0;
-        while (waited < 3500) {
-          sock = typeof indexMod.getActiveAdminSocket === 'function' ? indexMod.getActiveAdminSocket() : global.__waAdminSocket;
-          if (sock && typeof sock.requestPairingCode === 'function') break;
+        while (waited < 6000) {
+          sock = getCandidateAdminSock();
+          if (sock && !sock.__waClosed && typeof sock.requestPairingCode === 'function' && sock.ws && isWsOpen(sock.ws)) break;
           await new Promise(r => setTimeout(r, 200));
           waited += 200;
         }
       }
+      if (!sock || sock.__waClosed || !sock.ws || !isWsOpen(sock.ws)) {
+        sock = null;
+      }
     } else {
       const uKey = isRoleAdmin ? `admin_${slot}` : (slot === 1 ? req.user.userId : `${req.user.userId}_${slot}`);
       let session = getUserSession(uKey);
-      if (!session?.socket || typeof session.socket.requestPairingCode !== 'function') {
+      const existingSock = session?.socket;
+      const needsFreshUserSock = !existingSock || existingSock.__waClosed || session?.status === 'connected' || Boolean(existingSock.user?.id) || !existingSock.ws || !isWsOpen(existingSock.ws) || typeof existingSock.requestPairingCode !== 'function';
+      if (needsFreshUserSock) {
         await startUserSession(uKey, true);
         let waited = 0;
-        while (waited < 3500) {
+        while (waited < 6000) {
           session = getUserSession(uKey);
-          if (session?.socket && typeof session.socket.requestPairingCode === 'function') break;
+          const sObj = session?.socket;
+          if (sObj && !sObj.__waClosed && typeof sObj.requestPairingCode === 'function' && sObj.ws && isWsOpen(sObj.ws)) break;
           await new Promise(r => setTimeout(r, 200));
           waited += 200;
         }
       }
       sock = session?.socket;
+      if (!sock || sock.__waClosed || !sock.ws || !isWsOpen(sock.ws)) {
+        sock = null;
+      }
     }
 
     if (!sock || typeof sock.requestPairingCode !== 'function') {

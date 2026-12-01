@@ -1,7 +1,7 @@
-const { default: makeWASocket, DisconnectReason, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, Browsers } = require('@whiskeysockets/baileys');
 const { usePgAuthState, clearSessionCache } = require('./pgAuthState');
 const { WhatsAppSession } = require('./auth');
-const { isWsOpen, isSocketReady, getFastBaileysVersion } = require('./utils/waSocketHelper');
+const { isWsOpen, isSocketReady, getFastBaileysVersion, invalidateBaileysVersionCache } = require('./utils/waSocketHelper');
 
 const QRCode = require('qrcode');
 const { Boom } = require('@hapi/boom');
@@ -68,21 +68,30 @@ async function startUserSession(userId, forceNew = false) {
 
     // ── Concurrency guard: prevent duplicate socket creation ──────────────────
     if (startingSessionIds.has(normalizedUserId)) {
-        // Another call is already initialising this session right now — return current state
-        const existing = sessions.get(normalizedUserId);
-        return {
-            status: existing?.status || 'connecting',
-            connectedNumber: existing?.connectedNumber || null,
-            qr: existing?.qr || null
-        };
+        if (forceNew) {
+            let waitMs = 0;
+            while (startingSessionIds.has(normalizedUserId) && waitMs < 3500) {
+                await new Promise(r => setTimeout(r, 150));
+                waitMs += 150;
+            }
+        }
+        if (startingSessionIds.has(normalizedUserId)) {
+            // Another call is already initialising this session right now — return current state
+            const existing = sessions.get(normalizedUserId);
+            return {
+                status: existing?.status || 'connecting',
+                connectedNumber: existing?.connectedNumber || null,
+                qr: existing?.qr || null
+            };
+        }
     }
 
     if (sessions.has(userId)) {
         const currentSession = sessions.get(userId);
-        if (currentSession.status === 'connected' && currentSession.socket) {
+        if (!forceNew && currentSession.status === 'connected' && currentSession.socket) {
             // Verify the underlying WebSocket is actually open (Baileys v7 ws.isOpen or ws.readyState)
             const wsState = currentSession.socket?.ws?.readyState;
-            const wsLive = isWsOpen(currentSession.socket?.ws) && (wsState === undefined || wsState === 1);
+            const wsLive = !currentSession.socket.__waClosed && isWsOpen(currentSession.socket?.ws) && (wsState === undefined || wsState === 1);
             if (wsLive) {
                 // Socket looks alive — don't recreate
                 return {
@@ -94,10 +103,12 @@ async function startUserSession(userId, forceNew = false) {
             // WebSocket is dead despite status=connected — fall through to recreate
             console.warn(`[UserSession] Dead socket detected for ${userId} (wsState=${wsState}, isOpen=${currentSession.socket?.ws?.isOpen}), recreating...`);
         }
-        // If already connecting within the last 15 seconds AND socket appears alive, avoid resetting
-        if (currentSession.status === 'connecting' && currentSession.connectingSince && (Date.now() - currentSession.connectingSince < 15000)) {
-            const wsState = currentSession.socket?.ws?.readyState;
-            if (isWsOpen(currentSession.socket?.ws) || currentSession.socket?.ws?.isConnecting || wsState === 0 || wsState === 1) {
+        // If already connecting within the last 15 seconds AND socket actually exists & appears alive, avoid resetting
+        if (!forceNew && currentSession.status === 'connecting' && currentSession.connectingSince && (Date.now() - currentSession.connectingSince < 15000)) {
+            const sockObj = currentSession.socket;
+            const wsObj = sockObj?.ws;
+            const wsState = wsObj?.readyState;
+            if (sockObj && !sockObj.__waClosed && wsObj && (isWsOpen(wsObj) || wsObj.isConnecting || wsState === 0 || wsState === 1)) {
                 return {
                     status: 'connecting',
                     connectedNumber: currentSession.connectedNumber,
@@ -130,7 +141,7 @@ async function startUserSession(userId, forceNew = false) {
 
     console.log(`[UserSession] Starting session for ${isAdminSlot ? 'Admin slot' : 'user'} ${userId}`);
 
-    const { version } = await getFastBaileysVersion(fetchLatestBaileysVersion);
+    const { version } = await getFastBaileysVersion(fetchLatestBaileysVersion, fetchLatestWaWebVersion);
     const socket = makeWASocket({
         version,
         auth: state,
@@ -171,22 +182,7 @@ async function startUserSession(userId, forceNew = false) {
 
     sessions.set(userId, sessionData);
 
-    try {
-        await WhatsAppSession.updateOne(
-            { $or: [{ ownerUserId: userId }, { sessionId: sessionId }] },
-            {
-                sessionId: sessionId,
-                ownerUserId: userId,
-                role: isAdminSlot ? 'admin' : 'user',
-                status: 'connecting',
-                updatedAt: new Date()
-            },
-            { upsert: true }
-        );
-    } catch (sRecErr) {
-        console.warn(`[UserSession ${userId}] Session record init notice:`, sRecErr.message);
-    }
-
+    // Attach event listeners synchronously right after makeWASocket so no early QR or close event is missed
     socket.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect, qr } = update;
         const currentSession = sessions.get(userId);
@@ -228,6 +224,10 @@ async function startUserSession(userId, forceNew = false) {
                 currentSession.socket = null;
             }
             const statusCode = (lastDisconnect?.error instanceof Boom) ? lastDisconnect.error.output?.statusCode : null;
+            if (statusCode === 405) {
+                invalidateBaileysVersionCache();
+                console.warn(`[UserSession] Received 405 Connection Failure for ${userId} — invalidated WA Web version cache.`);
+            }
             const isLoggedOut = statusCode === DisconnectReason.loggedOut;
             const isQRExpired = Boolean(lastDisconnect?.error?.message?.includes('QR refs attempts ended') || String(lastDisconnect?.error).includes('QR refs attempts ended'));
             const shouldReconnect = !isLoggedOut && !isQRExpired;
@@ -236,7 +236,7 @@ async function startUserSession(userId, forceNew = false) {
             
             currentSession.status = isLoggedOut ? 'logged_out' : (isQRExpired ? 'disconnected' : 'connecting');
             currentSession.connectingSince = shouldReconnect ? Date.now() : null;
-            if (isQRExpired) {
+            if (isQRExpired || isLoggedOut) {
                 currentSession.qr = null;
             }
             
@@ -480,6 +480,22 @@ async function startUserSession(userId, forceNew = false) {
             console.warn(`[UserSession ${userId}] messages.update warn:`, err.message);
         }
     });
+
+    try {
+        await WhatsAppSession.updateOne(
+            { $or: [{ ownerUserId: userId }, { sessionId: sessionId }] },
+            {
+                sessionId: sessionId,
+                ownerUserId: userId,
+                role: isAdminSlot ? 'admin' : 'user',
+                status: 'connecting',
+                updatedAt: new Date()
+            },
+            { upsert: true }
+        );
+    } catch (sRecErr) {
+        console.warn(`[UserSession ${userId}] Session record init notice:`, sRecErr.message);
+    }
 
     return {
         status: sessionData.status,

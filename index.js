@@ -3,10 +3,11 @@ const {
     DisconnectReason,
     downloadMediaMessage,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     Browsers
 } = require('@whiskeysockets/baileys');
 const { usePgAuthState, clearSessionCache, getLinkedSessionInfo, isSessionLinked } = require('./pgAuthState');
-const { isWsOpen, isSocketReady, getFastBaileysVersion } = require('./utils/waSocketHelper');
+const { isWsOpen, isSocketReady, getFastBaileysVersion, invalidateBaileysVersionCache } = require('./utils/waSocketHelper');
 
 const { Boom } = require('@hapi/boom');
 const qrcodeTerminal = require('qrcode-terminal');
@@ -1163,10 +1164,10 @@ function getActiveAdminSocket() {
             }
         }
 
-        // Fallback to ANY active connected session in sessions map
+        // Fallback to ANY active connected admin slot session in sessions map (never mix with regular user sessions)
         if (sessions && sessions.size > 0) {
             for (const [key, sess] of sessions.entries()) {
-                if (sess?.status === 'connected' && isSocketOpen(sess?.socket)) {
+                if (String(key).startsWith('admin_') && sess?.status === 'connected' && isSocketOpen(sess?.socket)) {
                     global.__waAdminSocket = sess.socket;
                     return sess.socket;
                 }
@@ -5234,8 +5235,21 @@ let adminManuallyDisconnected = false;
 
 async function startBot(forceNew = false) {
     if (isStartingBot) {
-        console.log('[AdminSocket] Startup already in progress, skipping concurrent call.');
-        return;
+        if (forceNew) {
+            let waitMs = 0;
+            while (isStartingBot && waitMs < 4000) {
+                await new Promise(r => setTimeout(r, 150));
+                waitMs += 150;
+            }
+        }
+        if (isStartingBot) {
+            if (!forceNew) {
+                console.log('[AdminSocket] Startup already in progress, skipping concurrent call.');
+                return;
+            }
+            console.warn('[AdminSocket] Previous startup lock timed out on forceNew, resetting isStartingBot.');
+            isStartingBot = false;
+        }
     }
     isStartingBot = true;
     // Any intentional start clears the manual-disconnect guard
@@ -5283,7 +5297,7 @@ async function startBot(forceNew = false) {
             }
         }
 
-        const { version } = await getFastBaileysVersion(fetchLatestBaileysVersion);
+        const { version } = await getFastBaileysVersion(fetchLatestBaileysVersion, fetchLatestWaWebVersion);
         console.log(`[Admin WhatsApp] Connecting with Baileys v${version.join('.')} (Ubuntu Chrome fingerprint)`);
 
         const newSock = makeWASocket({
@@ -5324,17 +5338,9 @@ async function startBot(forceNew = false) {
             });
 
             if (qr) {
-                // Check if admin phone is already active in user sessions, bridge and suppress QR
-                const activeAdmin = getActiveAdminSocket();
-                if (activeAdmin && typeof activeAdmin.sendMessage === 'function' && activeAdmin !== newSock) {
-                    console.log('[Admin WhatsApp] Admin phone already connected via active session. Suppressing QR.');
-                    connectionStatus = 'connected';
+                // Only suppress QR if this exact Slot 1 socket is already connected
+                if (sock === newSock && connectionStatus === 'connected' && isSocketOpen(newSock)) {
                     latestQR = null;
-                    const cleanAdminNum = (activeAdmin.user?.id ? activeAdmin.user.id.split(':')[0].split('@')[0] : CONFIG_ADMIN_PHONE).replace(/\D/g, '');
-                    connectedNumber = cleanAdminNum;
-                    broadcastIncomingEvent('connection_status', { status: 'connected', number: connectedNumber });
-                    const { recordAdminWhatsAppSession } = require('./auth');
-                    recordAdminWhatsAppSession({ status: 'connected', phone: connectedNumber }).catch(() => {});
                     return;
                 }
 
@@ -5405,6 +5411,10 @@ async function startBot(forceNew = false) {
                     sock = null;
                 }
                 const statusCode = lastDisconnect?.error instanceof Boom ? lastDisconnect.error.output?.statusCode : null;
+                if (statusCode === 405) {
+                    invalidateBaileysVersionCache();
+                    console.warn('[Admin WhatsApp] Received 405 Connection Failure — invalidated WA Web version cache.');
+                }
                 const isLoggedOut = statusCode === DisconnectReason.loggedOut;
                 const isQRExpired = Boolean(lastDisconnect?.error?.message?.includes('QR refs attempts ended') || String(lastDisconnect?.error).includes('QR refs attempts ended'));
                 // Never auto-reconnect after: explicit logout from WhatsApp app, QR expired, or a manual disconnect from our dashboard
@@ -5927,5 +5937,6 @@ module.exports = {
     getLatestQR: () => latestQR,
     getConnectionStatus: () => connectionStatus,
     getActiveAdminSocket,
+    getPairingAdminSocket: () => (sock && !sock.__waClosed ? sock : (global.__waAdminSocket && !global.__waAdminSocket.__waClosed ? global.__waAdminSocket : null)),
     processScheduledMessages
 };
