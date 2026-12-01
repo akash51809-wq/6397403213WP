@@ -679,10 +679,14 @@ async function handleSendSms(req, res) {
     }
 
     if (user.role !== 'admin' && String(user.userId).toUpperCase() !== 'ADMIN') {
+      const { consumeServiceDemoHit, isUserServiceOnDemo } = require('./auth');
+      const isSmsDemo = isUserServiceOnDemo(user, 'sms');
+      const smsOv = user.demoOverrides?.sms;
+      const isTillHits = isSmsDemo && smsOv?.validityMode === 'till_hits';
+      const expTime = user.smsPlanExpiresAt ? new Date(user.smsPlanExpiresAt).getTime() : 0;
       const isSmsPlanActive = Boolean(
         user.smsPlan &&
-        user.smsPlanExpiresAt &&
-        new Date(user.smsPlanExpiresAt).getTime() > Date.now()
+        (isTillHits ? (!expTime || expTime > Date.now()) : (expTime && expTime > Date.now()))
       );
       if (!isSmsPlanActive) {
         return res.status(403).json({
@@ -702,6 +706,17 @@ async function handleSendSms(req, res) {
           status: false,
           message: 'Outgoing SMS आपके वर्तमान प्लान में अनुमत नहीं है (Invalid Plan: Outgoing SMS not allowed)। कृपया प्लान अपग्रेड करें।'
         });
+      }
+      if (isSmsDemo) {
+        const demoHit = await consumeServiceDemoHit(user, 'sms', 1);
+        if (!demoHit.allowed) {
+          return res.status(403).json({
+            success: false,
+            status: false,
+            code: demoHit.code || 'DEMO_HITS_EXHAUSTED',
+            message: demoHit.message || 'आपके SMS डेमो हिट्स समाप्त हो चुके हैं। कृपया प्लान अपग्रेड करें।'
+          });
+        }
       }
     }
 

@@ -138,6 +138,20 @@ export function AuthProvider({ children }) {
   // User Current Subscription Plan State
   const [planInfo, setPlanInfo] = useState(null)
 
+  const refreshMe = useCallback(async () => {
+    if (!login) return
+    try {
+      const me = await api('/api/auth/me')
+      if (me && me.success && me.user) {
+        setCurrentUser(prev => {
+          const updated = { ...prev, ...me.user }
+          setSavedUser(updated)
+          return updated
+        })
+      }
+    } catch {}
+  }, [login])
+
   const loadPlanInfo = useCallback(async () => {
     if (!login) return
     try {
@@ -148,9 +162,11 @@ export function AuthProvider({ children }) {
         setCurrentUser(prev => {
           const updated = { 
             ...prev, 
-            plan: res.plan.planName, 
-            planExpiresAt: res.plan.expiresAt,
-            walletBalance: wb
+            plan: res.plan.planName !== undefined ? res.plan.planName : prev.plan, 
+            planExpiresAt: res.plan.expiresAt !== undefined ? res.plan.expiresAt : prev.planExpiresAt,
+            walletBalance: wb,
+            ...(Array.isArray(res.usedDemos) ? { usedDemos: res.usedDemos } : {}),
+            ...(res.demoOverrides ? { demoOverrides: res.demoOverrides } : {})
           }
           setSavedUser(updated)
           return updated
@@ -160,10 +176,13 @@ export function AuthProvider({ children }) {
   }, [login])
 
   useEffect(() => {
-    if (login && !isAdmin) {
-      loadPlanInfo()
+    if (login) {
+      refreshMe()
+      if (!isAdmin) {
+        loadPlanInfo()
+      }
     }
-  }, [login, isAdmin, loadPlanInfo])
+  }, [login, isAdmin, refreshMe, loadPlanInfo])
 
   // Dark mode effect
   useEffect(() => {

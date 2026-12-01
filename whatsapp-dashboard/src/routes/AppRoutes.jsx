@@ -14,6 +14,7 @@ import IncomingPage from '../pages/incoming/IncomingPage'
 import ReportsPage from '../pages/reports/ReportsPage'
 import UsersPage from '../pages/admin/UsersPage'
 import AdminPlansPage from '../pages/admin/AdminPlansPage'
+import AdminManageDemoPage from '../pages/admin/AdminManageDemoPage'
 import AdminPlanRequestsPage from '../pages/admin/AdminPlanRequestsPage'
 import UserPlansPage from '../pages/subscription/UserPlansPage'
 import ApiPage from '../pages/api/ApiPage'
@@ -200,6 +201,16 @@ export default function AppRoutes() {
             </AdminRoute>
           } 
         />
+
+        <Route 
+          path="admin/demo-plan" 
+          element={
+            <AdminRoute>
+              <AdminManageDemoPage />
+            </AdminRoute>
+          } 
+        />
+        <Route path="admin/manage-demo" element={<Navigate to="/admin/demo-plan" replace />} />
 
         <Route 
           path="payment/daybook" 

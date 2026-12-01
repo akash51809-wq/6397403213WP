@@ -26,6 +26,7 @@ const pageMeta = {
   '/admin/user-management': { title: 'User Management', eyebrow: 'SUPER ADMIN' },
   '/users': { title: 'User Management', eyebrow: 'SUPER ADMIN' },
   '/admin/plans': { title: 'Plan Management', eyebrow: 'SUPER ADMIN' },
+  '/admin/demo-plan': { title: 'Manage Demo Plan', eyebrow: 'SUPER ADMIN' },
   '/payment/daybook': { title: 'Purchase Requests', eyebrow: 'SUPER ADMIN' },
   '/sms': { title: 'SMS Dashboard', eyebrow: 'MOBILE SMS GATEWAY' },
   '/sms/dashboard': { title: 'SMS Dashboard', eyebrow: 'MOBILE SMS GATEWAY' },
@@ -117,7 +118,10 @@ export function Navbar() {
   }
 
   const usedDemos = Array.isArray(currentUser?.usedDemos) ? currentUser.usedDemos : []
-  const canActivateDemo = !isAdmin && !hasServicePlan && !usedDemos.includes(activeServiceKey)
+  const activeOv = currentUser?.demoOverrides?.[activeServiceKey]
+  const activePlanName = activeServiceKey === 'sms' ? currentUser?.smsPlan : (activeServiceKey === 'plan' ? currentUser?.planApiPlan : (activeServiceKey === 'gst' ? currentUser?.gstPlan : currentUser?.plan))
+  const alreadyClaimedDemo = usedDemos.includes(activeServiceKey) || Boolean(activeOv?.isDemo) || Boolean(activePlanName && String(activePlanName).toLowerCase().includes('demo'))
+  const canActivateDemo = !isAdmin && !hasServicePlan && !alreadyClaimedDemo
 
   const handleActivateServiceDemo = async () => {
     if (activatingDemo) return

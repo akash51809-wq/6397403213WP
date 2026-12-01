@@ -419,6 +419,14 @@ export const Sidebar = React.memo(function Sidebar() {
                   <span>🏷️</span><b>Plan Management</b>
                 </NavLink>
                 <NavLink 
+                  to="/admin/demo-plan" 
+                  className={({ isActive }) => (isActive ? 'active' : '')} 
+                  onClick={closeMobile}
+                  data-title="Manage Demo Plan"
+                >
+                  <span>🎁</span><b>Manage Demo Plan</b>
+                </NavLink>
+                <NavLink 
                   to="/payment/daybook" 
                   className={({ isActive }) => (isActive ? 'active' : '')} 
                   onClick={closeMobile}

@@ -33,6 +33,7 @@ export function LoginPage({ initialMode }) {
     plan: true,
     gst: true
   })
+  const [demoConfig, setDemoConfig] = useState(null)
 
   // Forgot Password Form States (WhatsApp OTP Flow)
   const [forgotMobile, setForgotMobile] = useState('')
@@ -47,6 +48,23 @@ export function LoginPage({ initialMode }) {
       loadCompanySettings()
     }
   }, [loadCompanySettings])
+
+  useEffect(() => {
+    fetch('/api/demo/config')
+      .then(r => r.json())
+      .then(d => {
+        if (d?.success && d.config) {
+          setDemoConfig(d.config)
+          setSignupServices(prev => ({
+            whatsapp: d.config.whatsapp?.enabled !== false ? prev.whatsapp : false,
+            sms: d.config.sms?.enabled !== false ? prev.sms : false,
+            plan: d.config.plan?.enabled !== false ? prev.plan : false,
+            gst: d.config.gst?.enabled !== false ? prev.gst : false
+          }))
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   // Sync mode if URL changes
   useEffect(() => {
@@ -397,11 +415,17 @@ export function LoginPage({ initialMode }) {
                         { key: 'plan', icon: '⚡', name: 'Plan API', desc: 'Operator & Circle Lookup' },
                         { key: 'gst', icon: '🏛️', name: 'GST+', desc: 'Taxpayer verification' }
                       ].map((item) => {
-                        const checked = Boolean(signupServices[item.key])
+                        const srvCfg = demoConfig?.[item.key]
+                        const isSrvEnabled = !srvCfg || srvCfg.enabled !== false
+                        const checked = isSrvEnabled && Boolean(signupServices[item.key])
+                        const dynamicInfo = srvCfg
+                          ? `${srvCfg.hits ?? 0} Hits · ${srvCfg.validityMode === 'till_hits' ? 'Till Hits' : `${srvCfg.demoDays || 7}d`}${item.key === 'whatsapp' && srvCfg.devices ? ` · ${srvCfg.devices} Dev` : ''}`
+                          : item.desc
                         return (
                           <div
                             key={item.key}
                             onClick={() => {
+                              if (!isSrvEnabled) return
                               setSignupServices(prev => ({ ...prev, [item.key]: !prev[item.key] }))
                             }}
                             style={{
@@ -411,8 +435,9 @@ export function LoginPage({ initialMode }) {
                               padding: '8px 10px',
                               borderRadius: 10,
                               border: checked ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
-                              background: checked ? '#f0f9ff' : '#ffffff',
-                              cursor: 'pointer',
+                              background: !isSrvEnabled ? '#f1f5f9' : (checked ? '#f0f9ff' : '#ffffff'),
+                              opacity: !isSrvEnabled ? 0.6 : 1,
+                              cursor: !isSrvEnabled ? 'not-allowed' : 'pointer',
                               transition: 'all 0.15s ease',
                               userSelect: 'none'
                             }}
@@ -420,8 +445,9 @@ export function LoginPage({ initialMode }) {
                             <input
                               type="checkbox"
                               checked={checked}
+                              disabled={!isSrvEnabled}
                               readOnly
-                              style={{ accentColor: '#0284c7', width: 16, height: 16, cursor: 'pointer' }}
+                              style={{ accentColor: '#0284c7', width: 16, height: 16, cursor: !isSrvEnabled ? 'not-allowed' : 'pointer' }}
                             />
                             <span style={{ fontSize: 16 }}>{item.icon}</span>
                             <div style={{ lineHeight: 1.2 }}>
@@ -429,7 +455,7 @@ export function LoginPage({ initialMode }) {
                                 {item.name}
                               </div>
                               <div style={{ fontSize: 10, color: '#64748b' }}>
-                                {item.desc}
+                                {isSrvEnabled ? dynamicInfo : 'Admin Disabled'}
                               </div>
                             </div>
                           </div>

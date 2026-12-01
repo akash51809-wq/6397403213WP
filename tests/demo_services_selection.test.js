@@ -106,4 +106,97 @@ describe('Multi-Service Signup Checkboxes & 1-Time Demo Activation Verification'
     assert.equal(Boolean(gstExpired.gstPlan && new Date(gstExpired.gstPlanExpiresAt).getTime() > now), false)
     assert.equal(Boolean(gstActive.gstPlan && new Date(gstActive.gstPlanExpiresAt).getTime() > now), true)
   })
+
+  test('6. Schema demoOverrides, Manage Demo Plan fields & till_hits / devices / hit deduction', async () => {
+    const userInstance = new db.User()
+    assert.deepEqual(userInstance.demoOverrides, {}, 'demoOverrides should default to {}')
+
+    const {
+      getDemoSettings,
+      getUserPlanFeatures,
+      getWhatsAppAllowedDevices,
+      consumeServiceDemoHit,
+      refundServiceDemoHit,
+      computeDemoExpiresAt,
+      buildUserServiceDemoOverride
+    } = require('../auth')
+
+    const settings = await getDemoSettings()
+    for (const k of ['whatsapp', 'sms', 'plan', 'gst']) {
+      assert.equal(typeof settings[k].hits, 'number', `${k}.hits must be a number`)
+      assert.ok(['days', 'till_hits'].includes(settings[k].validityMode), `${k}.validityMode must be valid`)
+    }
+    assert.equal(typeof settings.whatsapp.devices, 'number', 'whatsapp.devices must be a number')
+
+    // Check computeDemoExpiresAt for days vs till_hits
+    const tillHitsDate = computeDemoExpiresAt({ validityMode: 'till_hits', demoDays: 3 })
+    assert.equal(tillHitsDate.toISOString(), '2099-12-31T23:59:59.000Z')
+
+    const daysDate = computeDemoExpiresAt({ validityMode: 'days', demoDays: 5 }, new Date('2026-01-01T00:00:00.000Z'))
+    assert.equal(daysDate.toISOString(), '2026-01-06T00:00:00.000Z')
+
+    // Per-user override with 3 WhatsApp devices & till_hits & 2 hits
+    const waOv = buildUserServiceDemoOverride('whatsapp', {
+      enabled: true,
+      planName: 'Demo Plan',
+      validityMode: 'till_hits',
+      hits: 2,
+      devices: 3
+    })
+    const waUser = {
+      userId: 'test_wa_override',
+      role: 'user',
+      status: 'active',
+      plan: 'Demo Plan',
+      planExpiresAt: tillHitsDate,
+      demoOverrides: { whatsapp: waOv }
+    }
+    const feat = await getUserPlanFeatures(waUser)
+    assert.equal(feat.active, true)
+    assert.equal(feat.deviceLimit, 3, 'WhatsApp demo must allow admin-configured 3 devices')
+    assert.equal(await getWhatsAppAllowedDevices(waUser), 3)
+
+    // Consume hits until exhausted
+    const h1 = await consumeServiceDemoHit(waUser, 'whatsapp', 1)
+    assert.equal(h1.allowed, true)
+    assert.equal(h1.remainingHits, 1)
+
+    const h2 = await consumeServiceDemoHit(waUser, 'whatsapp', 1)
+    assert.equal(h2.allowed, true)
+    assert.equal(h2.remainingHits, 0)
+
+    const h3 = await consumeServiceDemoHit(waUser, 'whatsapp', 1)
+    assert.equal(h3.allowed, false, 'Must deny once hits reach 0')
+    assert.equal(h3.code, 'DEMO_HITS_EXHAUSTED')
+
+    const featAfter = await getUserPlanFeatures(waUser)
+    assert.equal(featAfter.active, false)
+    assert.equal(featAfter.isExpired, true)
+
+    await refundServiceDemoHit(waUser, 'whatsapp', 1)
+    assert.equal(waUser.demoOverrides.whatsapp.remainingHits, 1)
+
+    // SMS & GST demo hit consumption
+    const smsUser = {
+      userId: 'test_sms_override',
+      role: 'user',
+      status: 'active',
+      smsPlan: 'SMS Demo Plan',
+      smsPlanExpiresAt: tillHitsDate,
+      demoOverrides: { sms: buildUserServiceDemoOverride('sms', { validityMode: 'till_hits', hits: 1 }) }
+    }
+    assert.equal((await consumeServiceDemoHit(smsUser, 'sms', 1)).allowed, true)
+    assert.equal((await consumeServiceDemoHit(smsUser, 'sms', 1)).allowed, false)
+
+    const gstUser = {
+      userId: 'test_gst_override',
+      role: 'user',
+      status: 'active',
+      gstPlan: 'GST Demo',
+      gstPlanExpiresAt: tillHitsDate,
+      demoOverrides: { gst: buildUserServiceDemoOverride('gst', { validityMode: 'till_hits', hits: 1 }) }
+    }
+    assert.equal((await consumeServiceDemoHit(gstUser, 'gst', 1)).allowed, true)
+    assert.equal((await consumeServiceDemoHit(gstUser, 'gst', 1)).allowed, false)
+  })
 })

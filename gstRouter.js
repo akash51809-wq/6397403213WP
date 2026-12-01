@@ -313,11 +313,16 @@ router.post('/api/gst/search', authRequired, async (req, res) => {
     const isAdmin = user && (user.role === 'admin' || String(user.userId).toUpperCase() === 'ADMIN');
 
     if (!isAdmin) {
+      const { consumeServiceDemoHit, isUserServiceOnDemo } = require('./auth');
+      const isGstDemo = isUserServiceOnDemo(user, 'gst');
+      const gstOv = user.demoOverrides?.gst;
+      const isTillHits = isGstDemo && gstOv?.validityMode === 'till_hits';
+      const expTime = user.gstPlanExpiresAt ? new Date(user.gstPlanExpiresAt).getTime() : 0;
+
       // 1. Strict Active GST Plan check
       const isGstPlanActive = Boolean(
         user.gstPlan &&
-        user.gstPlanExpiresAt &&
-        new Date(user.gstPlanExpiresAt).getTime() > Date.now()
+        (isTillHits ? (!expTime || expTime > Date.now()) : (expTime && expTime > Date.now()))
       );
 
       if (!isGstPlanActive) {
@@ -325,6 +330,36 @@ router.post('/api/gst/search', authRequired, async (req, res) => {
           success: false,
           code: 'GST_PLAN_REQUIRED',
           message: 'GST सर्विस एक्टिव नहीं है या समाप्त हो चुकी है! कृपया GST प्लान सब्सक्राइब करें या 1-Time फ्री डेमो एक्टिवेट करें।'
+        });
+      }
+
+      if (isGstDemo) {
+        const demoHit = await consumeServiceDemoHit(user, 'gst', 1);
+        if (!demoHit.allowed) {
+          return res.status(403).json({
+            success: false,
+            code: demoHit.code || 'DEMO_HITS_EXHAUSTED',
+            message: demoHit.message || 'GST डेमो हिट्स समाप्त हो चुके हैं! कृपया प्लान अपग्रेड करें या वॉलेट में फंड जोड़ें।'
+          });
+        }
+        const profile = buildTaxpayerProfile(cleanGstin);
+        if (!profile) {
+          return res.status(404).json({ success: false, message: 'इस GSTIN के लिए कोई रिकॉर्ड नहीं मिला।' });
+        }
+        recordSearchHistory(user.userId, {
+          gstin: profile.gstin,
+          legalName: profile.legalName,
+          tradeName: profile.tradeName,
+          status: profile.status,
+          state: profile.state
+        });
+        return res.json({
+          success: true,
+          data: profile,
+          charged: 0,
+          remainingDemoHits: demoHit.remainingHits,
+          walletBalance: user.walletBalance || 0,
+          timestamp: new Date().toISOString()
         });
       }
 
@@ -469,11 +504,17 @@ router.get('/api/v1/gst/verify', async (req, res) => {
     const isAdmin = authUser.role === 'admin' || String(authUser.userId).toUpperCase() === 'ADMIN';
 
     // Strict plan gating for non-admin
+    let isGstDemoUser = false;
     if (!isAdmin) {
+      const { isUserServiceOnDemo } = require('./auth');
+      isGstDemoUser = isUserServiceOnDemo(authUser, 'gst');
+      const gstOv = authUser.demoOverrides?.gst;
+      const isTillHits = isGstDemoUser && gstOv?.validityMode === 'till_hits';
+      const expTime = authUser.gstPlanExpiresAt ? new Date(authUser.gstPlanExpiresAt).getTime() : 0;
+
       const isGstPlanActive = Boolean(
         authUser.gstPlan &&
-        authUser.gstPlanExpiresAt &&
-        new Date(authUser.gstPlanExpiresAt).getTime() > Date.now()
+        (isTillHits ? (!expTime || expTime > Date.now()) : (expTime && expTime > Date.now()))
       );
 
       if (!isGstPlanActive) {
@@ -497,7 +538,7 @@ router.get('/api/v1/gst/verify', async (req, res) => {
 
     const curBalance = Number(authUser.walletBalance || 0);
 
-    if (!isAdmin && curBalance < pricePerHit) {
+    if (!isAdmin && !isGstDemoUser && curBalance < pricePerHit) {
       return res.status(402).json({
         success: false,
         code: 'INSUFFICIENT_BALANCE',
@@ -521,8 +562,18 @@ router.get('/api/v1/gst/verify', async (req, res) => {
       });
     }
 
-    // Atomic deduction from wallet for non-admin
-    if (!isAdmin) {
+    // Deduct demo hit or wallet balance for non-admin
+    if (!isAdmin && isGstDemoUser) {
+      const { consumeServiceDemoHit } = require('./auth');
+      const demoHit = await consumeServiceDemoHit(authUser, 'gst', 1);
+      if (!demoHit.allowed) {
+        return res.status(403).json({
+          success: false,
+          code: demoHit.code || 'DEMO_HITS_EXHAUSTED',
+          error: demoHit.message || 'GST demo hits exhausted! Please upgrade your plan or recharge your wallet.'
+        });
+      }
+    } else if (!isAdmin) {
       const deduction = await atomicDeductWalletBalance(authUser.userId, pricePerHit);
       if (!deduction.success) {
         const curBalance = Number(authUser.walletBalance || 0);

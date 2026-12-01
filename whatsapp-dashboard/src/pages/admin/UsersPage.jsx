@@ -26,6 +26,11 @@ export default function UsersPage({ notify: propNotify }) {
     status: 'active' 
   })
   const [savingEdit, setSavingEdit] = useState(false)
+  const [managingDemoUser, setManagingDemoUser] = useState(null)
+  const [userDemoForm, setUserDemoForm] = useState(null)
+  const [demoTab, setDemoTab] = useState('whatsapp')
+  const [loadingDemoModal, setLoadingDemoModal] = useState(false)
+  const [savingUserDemo, setSavingUserDemo] = useState(false)
   const [actionLoading, setActionLoading] = useState('')
   const [sentNotice, setSentNotice] = useState(null)
 
@@ -128,6 +133,132 @@ export default function UsersPage({ notify: propNotify }) {
       notify('Update failed: ' + e.message)
     } finally {
       setSavingEdit(false)
+    }
+  }
+
+  const calcDaysLeft = (expIso) => {
+    if (!expIso) return 7
+    const ms = new Date(expIso).getTime() - Date.now()
+    if (isNaN(ms) || ms <= 0) return 0
+    return Math.max(1, Math.ceil(ms / 86400000))
+  }
+
+  const openManageDemo = async (u) => {
+    setManagingDemoUser(u)
+    setDemoTab('whatsapp')
+    setLoadingDemoModal(true)
+    try {
+      const res = await api(`/api/admin/users/${u.userId}/demo`)
+      const usr = res?.user || u
+      const g = res?.globalDefaults || {}
+      const ov = usr.demoOverrides || {}
+      const used = Array.isArray(usr.usedDemos) ? usr.usedDemos : []
+      const now = Date.now()
+      const isExpFuture = (exp) => Boolean(exp && new Date(exp).getTime() > now)
+
+      setUserDemoForm({
+        whatsapp: {
+          active: ov.whatsapp?.enabled !== undefined ? ov.whatsapp.enabled : Boolean(usr.plan && isExpFuture(usr.planExpiresAt)),
+          planName: usr.plan || ov.whatsapp?.planName || g.whatsapp?.planName || 'Demo Plan',
+          validityMode: ov.whatsapp?.validityMode || g.whatsapp?.validityMode || 'days',
+          demoDays: ov.whatsapp?.validityMode === 'till_hits' ? (ov.whatsapp?.demoDays || g.whatsapp?.demoDays || 7) : calcDaysLeft(usr.planExpiresAt),
+          remainingHits: ov.whatsapp?.remainingHits !== undefined ? Number(ov.whatsapp.remainingHits) : Number(ov.whatsapp?.hits ?? g.whatsapp?.hits ?? 100),
+          devices: Number(ov.whatsapp?.devices ?? g.whatsapp?.devices ?? 1),
+          claimed: used.includes('whatsapp')
+        },
+        sms: {
+          active: ov.sms?.enabled !== undefined ? ov.sms.enabled : Boolean(usr.smsPlan && isExpFuture(usr.smsPlanExpiresAt)),
+          planName: usr.smsPlan || ov.sms?.planName || g.sms?.planName || 'SMS Demo Plan',
+          validityMode: ov.sms?.validityMode || g.sms?.validityMode || 'days',
+          demoDays: ov.sms?.validityMode === 'till_hits' ? (ov.sms?.demoDays || g.sms?.demoDays || 7) : calcDaysLeft(usr.smsPlanExpiresAt),
+          remainingHits: ov.sms?.remainingHits !== undefined ? Number(ov.sms.remainingHits) : Number(ov.sms?.hits ?? g.sms?.hits ?? 50),
+          claimed: used.includes('sms')
+        },
+        plan: {
+          active: ov.plan?.enabled !== undefined ? ov.plan.enabled : Boolean(usr.planApiPlan && isExpFuture(usr.planApiExpiresAt)),
+          planName: usr.planApiPlan || ov.plan?.planName || g.plan?.planName || 'Plan API Demo',
+          validityMode: ov.plan?.validityMode || g.plan?.validityMode || 'days',
+          demoDays: ov.plan?.validityMode === 'till_hits' ? (ov.plan?.demoDays || g.plan?.demoDays || 7) : calcDaysLeft(usr.planApiExpiresAt),
+          remainingHits: usr.planApiHits !== undefined ? Number(usr.planApiHits) : Number(ov.plan?.remainingHits ?? g.plan?.hits ?? 100),
+          claimed: used.includes('plan')
+        },
+        gst: {
+          active: ov.gst?.enabled !== undefined ? ov.gst.enabled : Boolean(usr.gstPlan && isExpFuture(usr.gstPlanExpiresAt)),
+          planName: usr.gstPlan || ov.gst?.planName || g.gst?.planName || 'GST Demo',
+          validityMode: ov.gst?.validityMode || g.gst?.validityMode || 'days',
+          demoDays: ov.gst?.validityMode === 'till_hits' ? (ov.gst?.demoDays || g.gst?.demoDays || 7) : calcDaysLeft(usr.gstPlanExpiresAt),
+          remainingHits: ov.gst?.remainingHits !== undefined ? Number(ov.gst.remainingHits) : Number(ov.gst?.hits ?? g.gst?.hits ?? 20),
+          claimed: used.includes('gst')
+        }
+      })
+    } catch (e) {
+      notify('User demo लोड करने में त्रुटि: ' + e.message)
+      setManagingDemoUser(null)
+    } finally {
+      setLoadingDemoModal(false)
+    }
+  }
+
+  const saveManageDemo = async (e) => {
+    e.preventDefault()
+    if (!managingDemoUser || !userDemoForm) return
+    setSavingUserDemo(true)
+    try {
+      const payload = {
+        whatsapp: {
+          active: Boolean(userDemoForm.whatsapp.active),
+          planName: userDemoForm.whatsapp.planName,
+          validityMode: userDemoForm.whatsapp.validityMode,
+          demoDays: Math.max(0, parseInt(userDemoForm.whatsapp.demoDays, 10) || 0),
+          hits: Math.max(0, parseInt(userDemoForm.whatsapp.remainingHits, 10) || 0),
+          remainingHits: Math.max(0, parseInt(userDemoForm.whatsapp.remainingHits, 10) || 0),
+          devices: Math.min(10, Math.max(1, parseInt(userDemoForm.whatsapp.devices, 10) || 1)),
+          claimed: Boolean(userDemoForm.whatsapp.claimed)
+        },
+        sms: {
+          active: Boolean(userDemoForm.sms.active),
+          planName: userDemoForm.sms.planName,
+          validityMode: userDemoForm.sms.validityMode,
+          demoDays: Math.max(0, parseInt(userDemoForm.sms.demoDays, 10) || 0),
+          hits: Math.max(0, parseInt(userDemoForm.sms.remainingHits, 10) || 0),
+          remainingHits: Math.max(0, parseInt(userDemoForm.sms.remainingHits, 10) || 0),
+          claimed: Boolean(userDemoForm.sms.claimed)
+        },
+        plan: {
+          active: Boolean(userDemoForm.plan.active),
+          planName: userDemoForm.plan.planName,
+          validityMode: userDemoForm.plan.validityMode,
+          demoDays: Math.max(0, parseInt(userDemoForm.plan.demoDays, 10) || 0),
+          hits: Math.max(0, parseInt(userDemoForm.plan.remainingHits, 10) || 0),
+          remainingHits: Math.max(0, parseInt(userDemoForm.plan.remainingHits, 10) || 0),
+          claimed: Boolean(userDemoForm.plan.claimed)
+        },
+        gst: {
+          active: Boolean(userDemoForm.gst.active),
+          planName: userDemoForm.gst.planName,
+          validityMode: userDemoForm.gst.validityMode,
+          demoDays: Math.max(0, parseInt(userDemoForm.gst.demoDays, 10) || 0),
+          hits: Math.max(0, parseInt(userDemoForm.gst.remainingHits, 10) || 0),
+          remainingHits: Math.max(0, parseInt(userDemoForm.gst.remainingHits, 10) || 0),
+          claimed: Boolean(userDemoForm.gst.claimed)
+        }
+      }
+      const d = await api(`/api/admin/users/${managingDemoUser.userId}/demo`, {
+        method: 'PUT',
+        body: JSON.stringify({ services: payload })
+      })
+      if (d?.success) {
+        notify(d.message || 'यूज़र का Demo अपडेट हो गया!')
+        setManagingDemoUser(null)
+        setUserDemoForm(null)
+        fetchUsers()
+      } else {
+        notify(d?.message || 'Demo update failed')
+      }
+    } catch (e) {
+      notify('Demo अपडेट करने में त्रुटि: ' + e.message)
+    } finally {
+      setSavingUserDemo(false)
     }
   }
 
@@ -524,6 +655,15 @@ export default function UsersPage({ notify: propNotify }) {
                             Edit
                           </button>
                           <button 
+                            className="btn btn-table-action" 
+                            type="button" 
+                            onClick={() => openManageDemo(u)}
+                            title="केवल इस यूज़र का Demo कम या ज़्यादा करें"
+                            style={{ border: '1px solid #f59e0b', background: '#fffbeb', color: '#b45309', fontWeight: 700 }}
+                          >
+                            🎁 Manage Demo
+                          </button>
+                          <button 
                             className={`btn btn-table-action ${u.status === 'active' ? 'btn-outline-danger' : 'btn-outline-success'}`}
                             type="button" 
                             onClick={() => toggleStatus(u)}
@@ -733,6 +873,202 @@ export default function UsersPage({ notify: propNotify }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Per-User Manage Demo Modal */}
+      {managingDemoUser && (
+        <div className="modal-overlay" onClick={() => setManagingDemoUser(null)}>
+          <div className="modal-content-card" onClick={e => e.stopPropagation()} style={{ maxWidth: 620, borderRadius: 16 }}>
+            <div className="modal-header" style={{ padding: '16px 22px', borderBottom: '1px solid #eef2f6', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h5 className="modal-title font-weight-bold" style={{ margin: 0, fontSize: 16, color: '#1e293b' }}>
+                  🎁 Manage Demo: {managingDemoUser.name || managingDemoUser.userId}
+                </h5>
+                <small style={{ color: '#64748b' }}>
+                  User ID: {managingDemoUser.userId} · Mobile: {managingDemoUser.mobile || managingDemoUser.username} (बदलाव केवल इसी यूज़र अकाउंट पर लागू होंगे)
+                </small>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManagingDemoUser(null)}
+                style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#64748b' }}
+              >
+                ×
+              </button>
+            </div>
+
+            {loadingDemoModal || !userDemoForm ? (
+              <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Loading user demo data...</div>
+            ) : (
+              <form onSubmit={saveManageDemo}>
+                <div style={{ padding: '18px 22px' }}>
+                  {/* 4 Service Switcher Buttons */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 16 }}>
+                    {[
+                      { id: 'whatsapp', label: 'WhatsApp', icon: '💬', color: '#16a34a', bg: '#f0fdf4' },
+                      { id: 'sms', label: 'Mobile SMS', icon: '📱', color: '#0284c7', bg: '#f0f9ff' },
+                      { id: 'plan', label: 'Plan API', icon: '⚡', color: '#d97706', bg: '#fffbeb' },
+                      { id: 'gst', label: 'GST+', icon: '🏛️', color: '#7c3aed', bg: '#faf5ff' }
+                    ].map(s => {
+                      const isSel = demoTab === s.id
+                      const srvObj = userDemoForm[s.id]
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => setDemoTab(s.id)}
+                          style={{
+                            padding: '10px 8px',
+                            borderRadius: 10,
+                            border: isSel ? `2px solid ${s.color}` : '1px solid #e2e8f0',
+                            background: isSel ? s.bg : '#ffffff',
+                            cursor: 'pointer',
+                            textAlign: 'center',
+                            fontWeight: 700,
+                            fontSize: 12,
+                            color: isSel ? s.color : '#334155'
+                          }}
+                        >
+                          <div>{s.icon} {s.label}</div>
+                          <div style={{ fontSize: 10, color: srvObj?.active ? '#16a34a' : '#dc2626', marginTop: 2 }}>
+                            {srvObj?.active ? `${srvObj.remainingHits} Hits` : 'Inactive'}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Active Tab Form for Single User */}
+                  {(() => {
+                    const cur = userDemoForm[demoTab]
+                    const setField = (k, v) => setUserDemoForm(prev => ({ ...prev, [demoTab]: { ...prev[demoTab], [k]: v } }))
+                    return (
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(cur.active)}
+                              onChange={e => setField('active', e.target.checked)}
+                              style={{ width: 16, height: 16 }}
+                            />
+                            <span>{cur.active ? '🟢 इस यूज़र के लिए Demo Active है' : '🔴 इस यूज़र का Demo बंद / Expire करें'}</span>
+                          </label>
+
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#475569', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(cur.claimed)}
+                              onChange={e => setField('claimed', e.target.checked)}
+                            />
+                            <span>1-Time Demo Claimed ✓</span>
+                          </label>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                              PLAN NAME
+                            </label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={cur.planName}
+                              onChange={e => setField('planName', e.target.value)}
+                              style={{ height: 38, borderRadius: 8, width: '100%', padding: '6px 10px', fontSize: 13 }}
+                            />
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                              REMAINING HITS (कम या ज़्यादा करें)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              className="form-control"
+                              value={cur.remainingHits}
+                              onChange={e => setField('remainingHits', e.target.value)}
+                              style={{ height: 38, borderRadius: 8, width: '100%', padding: '6px 10px', fontSize: 13, fontWeight: 700 }}
+                            />
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                              VALIDITY TYPE
+                            </label>
+                            <select
+                              className="form-control"
+                              value={cur.validityMode}
+                              onChange={e => setField('validityMode', e.target.value)}
+                              style={{ height: 38, borderRadius: 8, width: '100%', padding: '6px 10px', fontSize: 13 }}
+                            >
+                              <option value="days">📅 Fixed Days Allowed</option>
+                              <option value="till_hits">♾️ Till Hit Validity</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#334155', marginBottom: 4 }}>
+                              DAYS FROM TODAY (कम / ज़्यादा दिन)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="3650"
+                              disabled={cur.validityMode === 'till_hits'}
+                              className="form-control"
+                              value={cur.validityMode === 'till_hits' ? '' : cur.demoDays}
+                              onChange={e => setField('demoDays', e.target.value)}
+                              placeholder={cur.validityMode === 'till_hits' ? 'Till Hits Finish' : '7'}
+                              style={{ height: 38, borderRadius: 8, width: '100%', padding: '6px 10px', fontSize: 13, fontWeight: 700 }}
+                            />
+                          </div>
+
+                          {demoTab === 'whatsapp' && (
+                            <div style={{ gridColumn: 'span 2' }}>
+                              <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#166534', marginBottom: 4 }}>
+                                📱 ALLOWED WHATSAPP DEVICES (केवल इस यूज़र के लिए)
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="10"
+                                className="form-control"
+                                value={cur.devices ?? 1}
+                                onChange={e => setField('devices', e.target.value)}
+                                style={{ height: 38, borderRadius: 8, width: '100%', padding: '6px 10px', fontSize: 13, fontWeight: 700 }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                </div>
+
+                <div className="modal-footer" style={{ padding: '14px 22px', background: '#f8fafc', borderTop: '1px solid #eef2f6', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-white"
+                    onClick={() => setManagingDemoUser(null)}
+                    style={{ border: '1px solid #d6dee6', borderRadius: 8, padding: '7px 16px', fontSize: 13, fontWeight: 600 }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={savingUserDemo}
+                    style={{ borderRadius: 8, padding: '7px 20px', fontSize: 13, fontWeight: 700 }}
+                  >
+                    {savingUserDemo ? 'Saving…' : '💾 Save User Demo'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

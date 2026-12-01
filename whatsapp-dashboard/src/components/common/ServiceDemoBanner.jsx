@@ -61,9 +61,11 @@ export default function ServiceDemoBanner({ service = 'whatsapp', style = {}, on
   }
 
   const usedDemos = Array.isArray(currentUser.usedDemos) ? currentUser.usedDemos : []
-  const isDemoUsed = usedDemos.includes(sKey)
+  const ov = currentUser.demoOverrides?.[sKey]
+  const planField = sKey === 'sms' ? currentUser.smsPlan : (sKey === 'plan' ? currentUser.planApiPlan : (sKey === 'gst' ? currentUser.gstPlan : currentUser.plan))
+  const isDemoUsed = usedDemos.includes(sKey) || Boolean(ov?.isDemo) || Boolean(planField && String(planField).toLowerCase().includes('demo'))
 
-  // If already active or demo already used, don't show the activation banner
+  // If already active or demo already used (at signup or dashboard), never show activation banner again
   if (hasActivePlan || isDemoUsed) return null
 
   const handleActivateDemo = async () => {

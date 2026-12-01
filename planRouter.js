@@ -51,12 +51,22 @@ async function checkAndDeductPlanHit(auth, res, mobileNo = null) {
   if (isAdmin) return true;
 
   // 2. Strict Active Subscription check for regular users
+  const { isUserServiceOnDemo } = require('./auth');
+  const isPlanDemo = appUser ? isUserServiceOnDemo(appUser, 'plan') : false;
+  const planOv = appUser?.demoOverrides?.plan;
+  const isTillHits = isPlanDemo && planOv?.validityMode === 'till_hits';
+  const planExpTime = appUser?.planApiExpiresAt ? new Date(appUser.planApiExpiresAt).getTime() : 0;
+  const waExpTime = appUser?.planExpiresAt ? new Date(appUser.planExpiresAt).getTime() : 0;
+  const isDemoEnabled = !isPlanDemo || planOv?.enabled !== false;
+
   const isPlanActive = Boolean(
     appUser &&
+    isDemoEnabled &&
     (appUser.planApiPlan || appUser.plan) &&
     (
-      (appUser.planApiExpiresAt && new Date(appUser.planApiExpiresAt).getTime() > Date.now()) ||
-      (appUser.planExpiresAt && new Date(appUser.planExpiresAt).getTime() > Date.now())
+      (isTillHits && (!planExpTime || planExpTime > Date.now())) ||
+      (planExpTime && planExpTime > Date.now()) ||
+      (waExpTime && waExpTime > Date.now())
     )
   );
 
@@ -130,11 +140,21 @@ async function checkAndDeductPanelHit(req, res) {
     if (isAdmin) return true;
 
     // Strict plan check
+    const { isUserServiceOnDemo } = require('./auth');
+    const isPlanDemo = isUserServiceOnDemo(authUser, 'plan');
+    const planOv = authUser?.demoOverrides?.plan;
+    const isTillHits = isPlanDemo && planOv?.validityMode === 'till_hits';
+    const planExpTime = authUser?.planApiExpiresAt ? new Date(authUser.planApiExpiresAt).getTime() : 0;
+    const waExpTime = authUser?.planExpiresAt ? new Date(authUser.planExpiresAt).getTime() : 0;
+    const isDemoEnabled = !isPlanDemo || planOv?.enabled !== false;
+
     const isPlanActive = Boolean(
+      isDemoEnabled &&
       (authUser.planApiPlan || authUser.plan) &&
       (
-        (authUser.planApiExpiresAt && new Date(authUser.planApiExpiresAt).getTime() > Date.now()) ||
-        (authUser.planExpiresAt && new Date(authUser.planExpiresAt).getTime() > Date.now())
+        (isTillHits && (!planExpTime || planExpTime > Date.now())) ||
+        (planExpTime && planExpTime > Date.now()) ||
+        (waExpTime && waExpTime > Date.now())
       )
     );
 
@@ -174,12 +194,24 @@ async function getOrCreatePlanUser(authUser) {
 
   let user = await findUser(targetId);
   if (!user) {
+    let defaultHits = 100;
+    if (authUser.demoOverrides?.plan?.hits !== undefined) {
+      defaultHits = Math.max(0, parseInt(authUser.demoOverrides.plan.hits, 10) || 0);
+    } else if (authUser.planApiPlan) {
+      try {
+        const { getDemoSettings } = require('./auth');
+        const ds = await getDemoSettings();
+        defaultHits = Math.max(0, parseInt(ds?.plan?.hits ?? 100, 10) || 0);
+      } catch (e) {}
+    } else {
+      defaultHits = 0;
+    }
     user = await saveUser({
       name: authUser.name || authUser.username || 'User',
       mobile: targetId,
       id: authUser.userId || ('USR_' + targetId),
-      totalHits: 100,
-      remainingHits: 100,
+      totalHits: defaultHits,
+      remainingHits: defaultHits,
       usedHits: 0,
       status: 'Active'
     });
