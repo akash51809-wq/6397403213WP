@@ -45,6 +45,10 @@ import GstDashboardPage from '../pages/gst/GstDashboardPage'
 import GstSearchPage from '../pages/gst/GstSearchPage'
 import GstApiDocsPage from '../pages/gst/GstApiDocsPage'
 
+// Robotics Pages
+import RoboticsDashboardPage from '../pages/robotics/RoboticsDashboardPage'
+import RoboticsSubPage from '../pages/robotics/RoboticsSubPage'
+
 function ProtectedRoute({ children }) {
   const { login } = useAuth()
   if (!login) {
@@ -171,6 +175,46 @@ export default function AppRoutes() {
         <Route path="services/gst" element={<Navigate to="/gst/dashboard" replace />} />
         <Route path="services/gst-api" element={<Navigate to="/gst/dashboard" replace />} />
         <Route path="gst-api" element={<Navigate to="/gst/dashboard" replace />} />
+
+        {/* Robotics Suite Routes */}
+        <Route path="robotics" element={<Navigate to="/robotics/dashboard" replace />} />
+        <Route path="services/robotics" element={<Navigate to="/robotics/dashboard" replace />} />
+        <Route path="robotics/dashboard" element={<RoboticsDashboardPage />} />
+
+        {/* Robotics -> Lapu */}
+        <Route path="robotics/lapu/add" element={<RoboticsSubPage section="LAPU" title="ADD LAPU" />} />
+        <Route path="robotics/lapu/list" element={<RoboticsSubPage section="LAPU" title="LAPU LIST" />} />
+        <Route path="robotics/lapu/bulk-add" element={<RoboticsSubPage section="LAPU" title="ADD LAPU IN BULK" />} />
+        <Route path="robotics/lapu/bulk-modify" element={<RoboticsSubPage section="LAPU" title="BULK MODIFY" />} />
+        <Route path="robotics/lapu/party-list" element={<RoboticsSubPage section="LAPU" title="PARTY LIST" />} />
+        <Route path="robotics/lapu/add-party" element={<RoboticsSubPage section="LAPU" title="ADD PARTY" />} />
+
+        {/* Robotics -> Report */}
+        <Route path="robotics/report/recharge" element={<RoboticsSubPage section="REPORT" title="RECHARGE REPORT" />} />
+        <Route path="robotics/report/live-recharge" element={<RoboticsSubPage section="REPORT" title="LIVE RECHARGE REPORT" />} />
+        <Route path="robotics/report/pending" element={<RoboticsSubPage section="REPORT" title="PENDING REPORT" />} />
+        <Route path="robotics/report/w2r" element={<RoboticsSubPage section="REPORT" title="W2R REPORT" />} />
+        <Route path="robotics/report/purchase" element={<RoboticsSubPage section="REPORT" title="PURCHASE REPORT" />} />
+
+        {/* Robotics -> Account */}
+        <Route path="robotics/account/daybook" element={<RoboticsSubPage section="ACCOUNT" title="DAYBOOK" />} />
+        <Route path="robotics/account/sales-report" element={<RoboticsSubPage section="ACCOUNT" title="SALES REPORT" />} />
+
+        {/* Robotics -> Plans */}
+        <Route path="robotics/plans/operator-plan" element={<RoboticsSubPage section="PLANS" title="OPERATOR PLAN" />} />
+        <Route path="robotics/plans/active-plan" element={<RoboticsSubPage section="PLANS" title="ACTIVE PLAN" />} />
+        <Route path="robotics/plans/purchase-report" element={<RoboticsSubPage section="PLANS" title="PLAN PURCHASE REPORT" />} />
+
+        {/* Robotics -> Setting */}
+        <Route path="robotics/setting/api-document" element={<RoboticsSubPage section="SETTING" title="API DOCUMENT" />} />
+        <Route path="robotics/setting/add-ip" element={<RoboticsSubPage section="SETTING" title="ADD IP" />} />
+        <Route path="robotics/setting/change-password" element={<RoboticsSubPage section="SETTING" title="CHANGE PASSWORD" />} />
+        <Route path="robotics/setting/auto-password-change" element={<RoboticsSubPage section="SETTING" title="AUTO PASSWORD CHANGE ON/OFF" />} />
+        <Route path="robotics/setting/id-toggle" element={<RoboticsSubPage section="SETTING" title="USERID/MOB NO/CUST ID ON-OFF" />} />
+        <Route path="robotics/setting/language" element={<RoboticsSubPage section="SETTING" title="LANGUAGE" />} />
+        <Route path="robotics/setting/login-history" element={<RoboticsSubPage section="SETTING" title="LOGIN HISTORY" />} />
+        <Route path="robotics/setting/lapu-settings" element={<RoboticsSubPage section="SETTING" title="LAPU SETTINGS" />} />
+        <Route path="robotics/setting/add-callback" element={<RoboticsSubPage section="SETTING" title="ADD CALLBACK" />} />
 
         {/* Admin Routes - /admin is Dashboard, /admin/users is User Management */}
         <Route 

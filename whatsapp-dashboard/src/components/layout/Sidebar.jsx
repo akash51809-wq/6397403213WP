@@ -3,6 +3,74 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import api from '../../services/api'
 
+const ROBOTICS_MENU_GROUPS = [
+  {
+    key: 'lapu',
+    icon: '🔌',
+    label: 'Lapu',
+    prefix: '/robotics/lapu',
+    items: [
+      { to: '/robotics/lapu/add', icon: '➕', label: 'ADD LAPU' },
+      { to: '/robotics/lapu/list', icon: '📋', label: 'LAPU LIST' },
+      { to: '/robotics/lapu/bulk-add', icon: '📦', label: 'ADD LAPU IN BULK' },
+      { to: '/robotics/lapu/bulk-modify', icon: '✏️', label: 'BULK MODIFY' },
+      { to: '/robotics/lapu/party-list', icon: '👥', label: 'PARTY LIST' },
+      { to: '/robotics/lapu/add-party', icon: '🧑', label: 'ADD PARTY' }
+    ]
+  },
+  {
+    key: 'report',
+    icon: '📊',
+    label: 'Report',
+    prefix: '/robotics/report',
+    items: [
+      { to: '/robotics/report/recharge', icon: '📄', label: 'RECHARGE REPORT' },
+      { to: '/robotics/report/live-recharge', icon: '⚡', label: 'LIVE RECHARGE REPORT' },
+      { to: '/robotics/report/pending', icon: '⏳', label: 'PENDING REPORT' },
+      { to: '/robotics/report/w2r', icon: '🔁', label: 'W2R REPORT' },
+      { to: '/robotics/report/purchase', icon: '🧾', label: 'PURCHASE REPORT' }
+    ]
+  },
+  {
+    key: 'account',
+    icon: '💼',
+    label: 'Account',
+    prefix: '/robotics/account',
+    items: [
+      { to: '/robotics/account/daybook', icon: '📒', label: 'DAYBOOK' },
+      { to: '/robotics/account/sales-report', icon: '📈', label: 'SALES REPORT' }
+    ]
+  },
+  {
+    key: 'plans',
+    icon: '🏷️',
+    label: 'Plans',
+    prefix: '/robotics/plans',
+    items: [
+      { to: '/robotics/plans/operator-plan', icon: '📑', label: 'OPERATOR PLAN' },
+      { to: '/robotics/plans/active-plan', icon: '✅', label: 'ACTIVE PLAN' },
+      { to: '/robotics/plans/purchase-report', icon: '💳', label: 'PLAN PURCHASE REPORT' }
+    ]
+  },
+  {
+    key: 'setting',
+    icon: '⚙',
+    label: 'Setting',
+    prefix: '/robotics/setting',
+    items: [
+      { to: '/robotics/setting/api-document', icon: '🔑', label: 'API DOCUMENT' },
+      { to: '/robotics/setting/add-ip', icon: '🌐', label: 'ADD IP' },
+      { to: '/robotics/setting/change-password', icon: '🔒', label: 'CHANGE PASSWORD' },
+      { to: '/robotics/setting/auto-password-change', icon: '🔄', label: 'AUTO PASSWORD CHANGE ON/OFF' },
+      { to: '/robotics/setting/id-toggle', icon: '🪪', label: 'USERID/MOB NO/CUST ID ON-OFF' },
+      { to: '/robotics/setting/language', icon: '🗣️', label: 'LANGUAGE' },
+      { to: '/robotics/setting/login-history', icon: '🕒', label: 'LOGIN HISTORY' },
+      { to: '/robotics/setting/lapu-settings', icon: '🛠️', label: 'LAPU SETTINGS' },
+      { to: '/robotics/setting/add-callback', icon: '🔗', label: 'ADD CALLBACK' }
+    ]
+  }
+]
+
 export const Sidebar = React.memo(function Sidebar() {
   const {
     currentUser,
@@ -18,7 +86,18 @@ export const Sidebar = React.memo(function Sidebar() {
   const isSmsActive = location.pathname.startsWith('/sms') || location.pathname.startsWith('/services/mobile-sms')
   const isPlanApiActive = location.pathname.startsWith('/plans') || location.pathname.startsWith('/services/plan-api') || location.pathname === '/plan-api'
   const isGstActive = location.pathname.startsWith('/gst') || location.pathname.startsWith('/services/gst')
+  const isRoboticsActive = location.pathname.startsWith('/robotics') || location.pathname.startsWith('/services/robotics')
   const closeMobile = () => setSidebarOpen(false)
+
+  const [openRoboticsGroup, setOpenRoboticsGroup] = useState('')
+
+  useEffect(() => {
+    if (!isRoboticsActive) return
+    const matched = ROBOTICS_MENU_GROUPS.find(g => location.pathname.startsWith(g.prefix))
+    if (matched) {
+      setOpenRoboticsGroup(matched.key)
+    }
+  }, [isRoboticsActive, location.pathname])
 
   const [smsStats, setSmsStats] = useState({ activeDevicesCount: 0, totalSms: 0 })
   const [planStats, setPlanStats] = useState({ remainingHits: 100 })
@@ -72,7 +151,7 @@ export const Sidebar = React.memo(function Sidebar() {
       {/* Brand Header - Logo Only */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '12px 14px', boxSizing: 'border-box', overflow: 'hidden' }}>
         <NavLink 
-          to={isSmsActive ? "/sms/dashboard" : isPlanApiActive ? "/plans/dashboard" : isGstActive ? "/gst/dashboard" : "/dashboard"} 
+          to={isSmsActive ? "/sms/dashboard" : isPlanApiActive ? "/plans/dashboard" : isGstActive ? "/gst/dashboard" : isRoboticsActive ? "/robotics/dashboard" : "/dashboard"} 
           onClick={closeMobile} 
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', overflow: 'hidden' }}
           title={companySettings?.companyName || "Easy Recharge Solution"}
@@ -299,6 +378,60 @@ export const Sidebar = React.memo(function Sidebar() {
             >
               <span>🔑</span><b>GST API Docs</b>
             </NavLink>
+          </>
+        ) : isRoboticsActive ? (
+          /* =========================================================
+             ROBOTICS NAVIGATION (DASHBOARD + 5 EXPANDABLE SUBMENUS)
+             ========================================================= */
+          <>
+            <NavLink 
+              to="/robotics/dashboard" 
+              className={({ isActive }) => (isActive ? 'active' : '')} 
+              onClick={closeMobile}
+              data-title="Dashboard"
+            >
+              <span>⌂</span><b>Dashboard</b>
+            </NavLink>
+
+            {ROBOTICS_MENU_GROUPS.map(group => {
+              const isOpen = openRoboticsGroup === group.key
+              return (
+                <div key={group.key} className={`nav-group ${isOpen ? 'is-open' : ''}`}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className="nav-parent"
+                    onClick={() => setOpenRoboticsGroup(prev => prev === group.key ? '' : group.key)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        setOpenRoboticsGroup(prev => prev === group.key ? '' : group.key)
+                      }
+                    }}
+                    data-title={group.label}
+                  >
+                    <span>{group.icon}</span>
+                    <b>{group.label}</b>
+                    <i className="nav-caret">▾</i>
+                  </div>
+
+                  <div className="nav-submenu">
+                    {group.items.map(sub => (
+                      <NavLink
+                        key={sub.to}
+                        to={sub.to}
+                        className={({ isActive }) => (isActive ? 'active' : '')}
+                        onClick={closeMobile}
+                        data-title={sub.label}
+                      >
+                        <span>{sub.icon}</span>
+                        <b>{sub.label}</b>
+                      </NavLink>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
           </>
         ) : (
           /* =========================================================

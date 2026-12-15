@@ -55,14 +55,42 @@ const pageMeta = {
   '/gst/filings': { title: 'Return Filings', eyebrow: 'GSTR-1 & GSTR-3B' },
   '/gst/api-docs': { title: 'GST API Docs', eyebrow: 'DEVELOPER API' },
   '/services/gst-api': { title: 'GST Portal', eyebrow: 'TAX & VERIFICATION' },
-  '/gst-api': { title: 'GST Portal', eyebrow: 'TAX & VERIFICATION' }
+  '/gst-api': { title: 'GST Portal', eyebrow: 'TAX & VERIFICATION' },
+  '/robotics': { title: 'Dashboard', eyebrow: 'ROBOTICS SUITE' },
+  '/robotics/dashboard': { title: 'Dashboard', eyebrow: 'ROBOTICS SUITE' },
+  '/robotics/lapu/add': { title: 'ADD LAPU', eyebrow: 'ROBOTICS · LAPU' },
+  '/robotics/lapu/list': { title: 'LAPU LIST', eyebrow: 'ROBOTICS · LAPU' },
+  '/robotics/lapu/bulk-add': { title: 'ADD LAPU IN BULK', eyebrow: 'ROBOTICS · LAPU' },
+  '/robotics/lapu/bulk-modify': { title: 'BULK MODIFY', eyebrow: 'ROBOTICS · LAPU' },
+  '/robotics/lapu/party-list': { title: 'PARTY LIST', eyebrow: 'ROBOTICS · LAPU' },
+  '/robotics/lapu/add-party': { title: 'ADD PARTY', eyebrow: 'ROBOTICS · LAPU' },
+  '/robotics/report/recharge': { title: 'RECHARGE REPORT', eyebrow: 'ROBOTICS · REPORT' },
+  '/robotics/report/live-recharge': { title: 'LIVE RECHARGE REPORT', eyebrow: 'ROBOTICS · REPORT' },
+  '/robotics/report/pending': { title: 'PENDING REPORT', eyebrow: 'ROBOTICS · REPORT' },
+  '/robotics/report/w2r': { title: 'W2R REPORT', eyebrow: 'ROBOTICS · REPORT' },
+  '/robotics/report/purchase': { title: 'PURCHASE REPORT', eyebrow: 'ROBOTICS · REPORT' },
+  '/robotics/account/daybook': { title: 'DAYBOOK', eyebrow: 'ROBOTICS · ACCOUNTS' },
+  '/robotics/account/sales-report': { title: 'SALES REPORT', eyebrow: 'ROBOTICS · ACCOUNTS' },
+  '/robotics/plans/operator-plan': { title: 'OPERATOR PLAN', eyebrow: 'ROBOTICS · PLANS' },
+  '/robotics/plans/active-plan': { title: 'ACTIVE PLAN', eyebrow: 'ROBOTICS · PLANS' },
+  '/robotics/plans/purchase-report': { title: 'PLAN PURCHASE REPORT', eyebrow: 'ROBOTICS · PLANS' },
+  '/robotics/setting/api-document': { title: 'API DOCUMENT', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/add-ip': { title: 'ADD IP', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/change-password': { title: 'CHANGE PASSWORD', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/auto-password-change': { title: 'AUTO PASSWORD CHANGE ON/OFF', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/id-toggle': { title: 'USERID / MOB NO / CUST ID ON-OFF', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/language': { title: 'LANGUAGE', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/login-history': { title: 'LOGIN HISTORY', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/lapu-settings': { title: 'LAPU SETTINGS', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/robotics/setting/add-callback': { title: 'ADD CALLBACK', eyebrow: 'ROBOTICS · SETTINGS' }
 }
 
 const servicesList = [
   { id: 'whatsapp', name: 'WhatsApp', path: '/dashboard', icon: '💬', badge: 'Active', desc: 'WhatsApp Automation' },
   { id: 'mobile-sms', name: 'Mobile SMS', path: '/sms/dashboard', icon: '📱', badge: 'New', desc: 'SMS & OTP Service' },
   { id: 'plan-api', name: 'Plan API', path: '/plans/dashboard', icon: '⚡', badge: 'New', desc: 'Recharge & Plans' },
-  { id: 'gst', name: 'GST', path: '/gst/dashboard', icon: '🏛️', badge: 'New', desc: 'Taxpayer & Return Filings' }
+  { id: 'gst', name: 'GST', path: '/gst/dashboard', icon: '🏛️', badge: 'New', desc: 'Taxpayer & Return Filings' },
+  { id: 'robotics', name: 'Robotics', path: '/robotics/dashboard', icon: '🤖', badge: 'New', desc: 'Lapu, Recharge & Accounts' }
 ]
 
 export function Navbar() {
@@ -91,6 +119,7 @@ export function Navbar() {
   const isSmsActive = location.pathname.startsWith('/sms') || location.pathname.startsWith('/services/mobile-sms')
   const isPlanApiActive = location.pathname.startsWith('/plans') || location.pathname.startsWith('/services/plan-api') || location.pathname === '/plan-api'
   const isGstActive = location.pathname.startsWith('/gst') || location.pathname.startsWith('/services/gst')
+  const isRoboticsActive = location.pathname.startsWith('/robotics') || location.pathname.startsWith('/services/robotics')
 
   // Determine active service from current route
   let activeService = servicesList[0] // Default WhatsApp
@@ -100,6 +129,8 @@ export function Navbar() {
     activeService = servicesList[2]
   } else if (isGstActive) {
     activeService = servicesList[3]
+  } else if (isRoboticsActive) {
+    activeService = servicesList[4]
   }
 
   const activeServiceKey = activeService.id === 'mobile-sms' ? 'sms' : (activeService.id === 'plan-api' ? 'plan' : activeService.id)
@@ -115,13 +146,15 @@ export function Navbar() {
     hasServicePlan = Boolean(currentUser?.planApiExpiresAt && new Date(currentUser.planApiExpiresAt).getTime() > now)
   } else if (activeServiceKey === 'gst') {
     hasServicePlan = Boolean(currentUser?.gstPlanExpiresAt && new Date(currentUser.gstPlanExpiresAt).getTime() > now)
+  } else if (activeServiceKey === 'robotics') {
+    hasServicePlan = true
   }
 
   const usedDemos = Array.isArray(currentUser?.usedDemos) ? currentUser.usedDemos : []
   const activeOv = currentUser?.demoOverrides?.[activeServiceKey]
   const activePlanName = activeServiceKey === 'sms' ? currentUser?.smsPlan : (activeServiceKey === 'plan' ? currentUser?.planApiPlan : (activeServiceKey === 'gst' ? currentUser?.gstPlan : currentUser?.plan))
   const alreadyClaimedDemo = usedDemos.includes(activeServiceKey) || Boolean(activeOv?.isDemo) || Boolean(activePlanName && String(activePlanName).toLowerCase().includes('demo'))
-  const canActivateDemo = !isAdmin && !hasServicePlan && !alreadyClaimedDemo
+  const canActivateDemo = !isAdmin && activeServiceKey !== 'robotics' && !hasServicePlan && !alreadyClaimedDemo
 
   const handleActivateServiceDemo = async () => {
     if (activatingDemo) return
@@ -191,7 +224,7 @@ export function Navbar() {
         <div className="service-dropdown-wrapper" ref={serviceMenuRef}>
           <button
             type="button"
-            className={`service-select-btn ${isSmsActive ? 'service-sms-btn' : ''} ${isGstActive ? 'service-gst-btn' : ''}`}
+            className={`service-select-btn ${isSmsActive ? 'service-sms-btn' : ''} ${isGstActive ? 'service-gst-btn' : ''} ${isRoboticsActive ? 'service-robotics-btn' : ''}`}
             onClick={() => setServiceMenuOpen(!serviceMenuOpen)}
             title="Switch Service"
             aria-expanded={serviceMenuOpen}
@@ -209,7 +242,7 @@ export function Navbar() {
             <div className="service-dropdown-menu">
               <div className="service-dropdown-header">
                 <span>SELECT SERVICE</span>
-                <small>4 Services</small>
+                <small>{servicesList.length} Services</small>
               </div>
               <div className="service-dropdown-list">
                 {servicesList.map(item => {

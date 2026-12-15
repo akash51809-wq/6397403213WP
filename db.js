@@ -298,6 +298,7 @@ async function initTables(pool) {
       "updatedAt" TIMESTAMPTZ DEFAULT NOW()
     );`,
     `ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS "bannerUrl" TEXT DEFAULT '';`,
+    `ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS "roboticsBannerUrl" TEXT DEFAULT '';`,
     `ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS "websiteTitle" TEXT DEFAULT '';`,
     `ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS "websiteTagline" TEXT DEFAULT '';`,
     `ALTER TABLE company_settings ADD COLUMN IF NOT EXISTS "heroBadge" TEXT DEFAULT '';`,
@@ -1380,6 +1381,7 @@ const CompanySettings = createModel('company_settings', 'key', {
   faviconUrl: '',
   logoUrl: '',
   bannerUrl: '',
+  roboticsBannerUrl: '',
   websiteTitle: '',
   websiteTagline: '',
   heroBadge: '',
@@ -1405,7 +1407,7 @@ const CompanySettings = createModel('company_settings', 'key', {
   customCss: '',
   customJs: ''
 }, [], [
-  'key', 'companyName', 'faviconUrl', 'logoUrl', 'bannerUrl', 'websiteTitle', 'websiteTagline',
+  'key', 'companyName', 'faviconUrl', 'logoUrl', 'bannerUrl', 'roboticsBannerUrl', 'websiteTitle', 'websiteTagline',
   'heroBadge', 'heroTitle', 'heroSubtitle', 'heroDescription', 'ctaText', 'ctaLink',
   'contactEmail', 'contactPhone', 'contactWhatsApp', 'contactAddress', 'contactBusinessEnquiry',
   'workingHours', 'footerAbout', 'footerCopyright', 'developerCredit',

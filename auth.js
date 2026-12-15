@@ -4269,6 +4269,7 @@ router.get('/api/settings/company', async (req, res) => {
           faviconUrl: doc.faviconUrl || '',
           logoUrl: doc.logoUrl || '',
           bannerUrl: doc.bannerUrl || '',
+          roboticsBannerUrl: doc.roboticsBannerUrl || '',
           websiteTitle: doc.websiteTitle || '',
           websiteTagline: doc.websiteTagline || '',
           heroBadge: doc.heroBadge || '',
@@ -4303,6 +4304,7 @@ router.get('/api/settings/company', async (req, res) => {
         faviconUrl: fileSettings.faviconUrl || '',
         logoUrl: fileSettings.logoUrl || '',
         bannerUrl: fileSettings.bannerUrl || '',
+        roboticsBannerUrl: fileSettings.roboticsBannerUrl || '',
         websiteTitle: fileSettings.websiteTitle || '',
         websiteTagline: fileSettings.websiteTagline || '',
         heroBadge: fileSettings.heroBadge || '',
@@ -4352,6 +4354,7 @@ router.post('/api/settings/company', express.json({ limit: '15mb' }), authRequir
       faviconUrl: body.faviconUrl !== undefined ? String(body.faviconUrl).trim() : '',
       logoUrl: body.logoUrl !== undefined ? String(body.logoUrl).trim() : '',
       bannerUrl: body.bannerUrl !== undefined ? String(body.bannerUrl).trim() : '',
+      roboticsBannerUrl: body.roboticsBannerUrl !== undefined ? String(body.roboticsBannerUrl).trim() : '',
       websiteTitle: body.websiteTitle !== undefined ? String(body.websiteTitle).trim() : '',
       websiteTagline: body.websiteTagline !== undefined ? String(body.websiteTagline).trim() : '',
       heroBadge: body.heroBadge !== undefined ? String(body.heroBadge).trim() : '',
@@ -4395,6 +4398,41 @@ router.post('/api/settings/company', express.json({ limit: '15mb' }), authRequir
     });
   } catch (error) {
     console.error('Save company settings error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// 12b. Admin: Upload / Remove Robotics Dashboard Center-Top Banner Image
+router.post('/api/admin/robotics/banner', express.json({ limit: '15mb' }), authRequired, adminRequired, async (req, res) => {
+  try {
+    const roboticsBannerUrl = req.body?.roboticsBannerUrl !== undefined ? String(req.body.roboticsBannerUrl).trim() : '';
+    let existing = getCompanySettingsFile() || {};
+    if (connection.readyState === 1) {
+      const doc = await CompanySettings.findOne({ key: 'company' }).lean().catch(() => null);
+      if (doc) existing = { ...existing, ...doc };
+    }
+    const updated = {
+      ...existing,
+      key: 'company',
+      roboticsBannerUrl,
+      updatedAt: new Date()
+    };
+    if (connection.readyState === 1) {
+      await CompanySettings.findOneAndUpdate(
+        { key: 'company' },
+        { $set: { roboticsBannerUrl, updatedAt: new Date() } },
+        { upsert: true, new: true }
+      );
+    }
+    saveCompanySettingsFile(updated);
+    res.json({
+      success: true,
+      roboticsBannerUrl,
+      settings: updated,
+      message: roboticsBannerUrl ? 'Robotics banner uploaded successfully!' : 'Robotics banner removed.'
+    });
+  } catch (error) {
+    console.error('Save robotics banner error:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 });

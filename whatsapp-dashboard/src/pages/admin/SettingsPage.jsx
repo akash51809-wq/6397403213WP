@@ -46,6 +46,7 @@ function CompanyTab({ notify }) {
     faviconUrl: '',
     logoUrl: '',
     bannerUrl: '',
+    roboticsBannerUrl: '',
     websiteTitle: '',
     websiteTagline: '',
     heroBadge: '',
@@ -74,6 +75,7 @@ function CompanyTab({ notify }) {
   const faviconInputRef = useRef(null);
   const logoInputRef = useRef(null);
   const bannerInputRef = useRef(null);
+  const roboticsBannerInputRef = useRef(null);
 
   useEffect(() => {
     if (companySettings) {
@@ -82,6 +84,7 @@ function CompanyTab({ notify }) {
         faviconUrl: companySettings.faviconUrl || '',
         logoUrl: companySettings.logoUrl || '',
         bannerUrl: companySettings.bannerUrl || '',
+        roboticsBannerUrl: companySettings.roboticsBannerUrl || '',
         websiteTitle: companySettings.websiteTitle || '',
         websiteTagline: companySettings.websiteTagline || '',
         heroBadge: companySettings.heroBadge || '',
@@ -126,6 +129,9 @@ function CompanyTab({ notify }) {
       } else if (type === 'banner') {
         setForm(prev => ({ ...prev, bannerUrl: dataUrl }));
         notify('Login banner image loaded! Click Save to apply.', 'success');
+      } else if (type === 'roboticsBanner') {
+        setForm(prev => ({ ...prev, roboticsBannerUrl: dataUrl }));
+        notify('Robotics banner image loaded! Click Save to apply.', 'success');
       }
     };
     reader.readAsDataURL(file);
@@ -156,6 +162,7 @@ function CompanyTab({ notify }) {
       faviconUrl: '',
       logoUrl: '',
       bannerUrl: '',
+      roboticsBannerUrl: '',
       websiteTitle: 'Easy Recharge Solution — WhatsApp Automation',
       websiteTagline: 'WHATSAPP BUSINESS AUTOMATION',
       heroBadge: 'WHATSAPP BUSINESS AUTOMATION',
@@ -320,6 +327,33 @@ function CompanyTab({ notify }) {
                     </div>
                     <small style={{ color: '#64748b', fontSize: 11, marginTop: 4, display: 'block' }}>
                       Displays prominently on the right half of the Login &amp; Signup screens.
+                    </small>
+                  </div>
+
+                  <div className="field">
+                    <label>ROBOTICS DASHBOARD BANNER (Center Top)</label>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        type="file"
+                        ref={roboticsBannerInputRef}
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={e => handleImageFile(e.target.files?.[0], 'roboticsBanner')}
+                      />
+                      <button type="button" className="btn secondary" onClick={() => roboticsBannerInputRef.current?.click()} style={{ padding: '8px 14px' }}>
+                        📁 Choose Robotics Banner
+                      </button>
+                      {form.roboticsBannerUrl && (
+                        <img src={form.roboticsBannerUrl} alt="Robotics Banner" style={{ maxHeight: 42, maxWidth: 140, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1' }} />
+                      )}
+                      {form.roboticsBannerUrl && (
+                        <button type="button" className="btn secondary" onClick={() => setForm(f => ({ ...f, roboticsBannerUrl: '' }))} style={{ padding: '4px 10px', fontSize: 12 }}>
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                    <small style={{ color: '#64748b', fontSize: 11, marginTop: 4, display: 'block' }}>
+                      Appears in the center top of the Robotics Dashboard for all users.
                     </small>
                   </div>
                 </>

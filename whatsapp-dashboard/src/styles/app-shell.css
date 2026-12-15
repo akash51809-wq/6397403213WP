@@ -1001,6 +1001,155 @@ body:has(.theme-admin) {
   box-shadow: 0 4px 12px rgba(220, 38, 38, .28) !important;
 }
 
+/* =========================================================
+   ROBOTICS LIGHT AQUA-TEAL THEME (.theme-robotics)
+   ========================================================= */
+.theme-robotics {
+  --cyan: #0d9488;
+  --violet: #0f766e;
+  --green: #14b8a6;
+  --text: #134e4a;
+}
+
+body:has(.theme-robotics) {
+  background: radial-gradient(circle at 86% 6%,rgba(20,184,166,.13),transparent 25%),radial-gradient(circle at 12% 84%,rgba(45,212,191,.14),transparent 24%),radial-gradient(circle at 60% 55%,rgba(13,148,136,.07),transparent 26%),linear-gradient(135deg,#f3fffd,#e6fbf7 54%,#f8fafc) !important;
+}
+
+.theme-robotics .brand-mark {
+  background: linear-gradient(145deg,#2dd4bf,#0d9488) !important;
+  box-shadow: 0 8px 18px rgba(13,148,136,.24) !important;
+}
+
+.theme-robotics .sidebar {
+  border-color: rgba(13,148,136,.14) !important;
+  background: linear-gradient(180deg,#ffffff,#f5fffe) !important;
+}
+
+.theme-robotics .topbar {
+  background: rgba(243,255,253,.88) !important;
+  border-bottom-color: rgba(13,148,136,.12) !important;
+}
+
+.theme-robotics .nav a:hover,
+.theme-robotics .nav-parent:hover {
+  color: #0f766e !important;
+  background: rgba(20,184,166,.09) !important;
+  border-color: rgba(20,184,166,.18) !important;
+}
+
+.theme-robotics .nav a.active,
+.theme-robotics .nav-group.is-open .nav-parent {
+  color: #fff !important;
+  background: linear-gradient(145deg,#14b8a6,#0d9488) !important;
+  border-color: rgba(15,118,110,.3) !important;
+  box-shadow: 0 6px 0 #0f766e,0 14px 22px rgba(13,148,136,.2),inset 0 1px rgba(255,255,255,.42) !important;
+}
+
+.theme-robotics .nav a.active span,
+.theme-robotics .nav a.active b,
+.theme-robotics .nav-group.is-open .nav-parent span,
+.theme-robotics .nav-group.is-open .nav-parent b,
+.theme-robotics .nav-group.is-open .nav-parent .nav-caret {
+  color: #fff !important;
+}
+
+.theme-robotics .nav-submenu {
+  border-left-color: rgba(13,148,136,.22) !important;
+  margin-left: 20px !important;
+}
+
+.theme-robotics .nav-submenu a {
+  color: #3b6b66 !important;
+  background: rgba(240,253,250,.7) !important;
+  font-size: 11.5px !important;
+  min-height: 32px !important;
+}
+
+.theme-robotics .nav-submenu a:hover,
+.theme-robotics .nav-submenu a.active {
+  color: #0f766e !important;
+  background: linear-gradient(145deg,rgba(20,184,166,.16),rgba(13,148,136,.07)) !important;
+  border-color: rgba(13,148,136,.24) !important;
+  box-shadow: none !important;
+}
+
+.theme-robotics .nav-submenu a.active span,
+.theme-robotics .nav-submenu a.active b {
+  color: #0f766e !important;
+  font-weight: 800 !important;
+}
+
+.theme-robotics .btn.primary {
+  background: linear-gradient(145deg,#2dd4bf,#0d9488) !important;
+  border-color: #0d9488 !important;
+  box-shadow: 0 6px 0 #0f766e,0 14px 24px rgba(13,148,136,.22),inset 0 1px rgba(255,255,255,.4) !important;
+  color: #fff !important;
+}
+
+.theme-robotics .btn.primary:hover {
+  background: linear-gradient(145deg,#14b8a6,#0f766e) !important;
+}
+
+.theme-robotics .topbar-title small,
+.theme-robotics .eyebrow {
+  color: #0d9488 !important;
+}
+
+.theme-robotics .stat,
+.theme-robotics .card {
+  border-color: rgba(13,148,136,.14) !important;
+  background: linear-gradient(145deg,#ffffff,#f6fffe) !important;
+}
+
+.theme-robotics .stat:after {
+  background: radial-gradient(circle,rgba(45,212,191,.2),transparent 70%) !important;
+}
+
+.theme-robotics .stat span {
+  color: #0f766e !important;
+  background: rgba(20,184,166,.12) !important;
+}
+
+.theme-robotics .table th {
+  background: #e6fbf7 !important;
+  color: #0f766e !important;
+}
+
+.theme-robotics .table tr:hover td {
+  background: rgba(20,184,166,.05) !important;
+}
+
+.theme-robotics .input:focus,
+.theme-robotics .select:focus,
+.theme-robotics .textarea:focus {
+  border-color: rgba(13,148,136,.45) !important;
+  box-shadow: 0 0 0 3px rgba(20,184,166,.14) !important;
+}
+
+.theme-robotics .icon-btn:hover {
+  border-color: rgba(13,148,136,.32) !important;
+  color: #0d9488 !important;
+}
+
+.theme-robotics .sidebar-collapse-btn:hover {
+  background: #0d9488 !important;
+  border-color: #0d9488 !important;
+  box-shadow: 0 4px 14px rgba(13,148,136,.36) !important;
+}
+
+.theme-robotics .service-robotics-btn {
+  border-color: rgba(13,148,136,.35) !important;
+  background: rgba(240,253,250,.96) !important;
+}
+
+.theme-robotics .service-robotics-btn .service-btn-icon {
+  background: rgba(204,251,241,.9) !important;
+}
+
+.theme-robotics .service-robotics-btn .service-btn-text strong {
+  color: #0d9488 !important;
+}
+
 
 
 
