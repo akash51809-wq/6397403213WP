@@ -65,13 +65,13 @@ test('2. dthInfoService, rofferService, and rechargeCheckService support EzyTM +
   assert.ok(rechargeSrc.includes("'AT': '2'"), 'rechargeCheckService must normalize AT to EzyTM code 2');
 });
 
-test('3. planRouter uses iHacker for OperatorFetchNew without leaking API token as cf_token', () => {
+test('3. planRouter uses EzyTM OperatorLook.aspx for OperatorFetchNew without leaking API token as cf_token', () => {
   const routerSrc = fs.readFileSync(path.join(ROOT, 'planRouter.js'), 'utf8');
-  assert.ok(routerSrc.includes('fetchIhackerOperator(cleanMobile'), 'planRouter must call fetchIhackerOperator');
+  assert.ok(routerSrc.includes('lookupOperatorEzytmHttp(cleanMobile)'), 'planRouter must call lookupOperatorEzytmHttp');
   assert.ok(!routerSrc.includes('params.cf_token || params.token'), 'Must not pass Plan API token as Turnstile cf_token');
 });
 
-test('4. PlanApiDocsPage.jsx displays exact Operator & Circle Code tables in Mobile Plans Fetch API tab', () => {
+test('4. PlanApiDocsPage.jsx displays exact Operator & Circle Code tables and EzyTM Last Recharge format', () => {
   const docsSrc = fs.readFileSync(path.join(ROOT, 'whatsapp-dashboard', 'src', 'pages', 'plan', 'PlanApiDocsPage.jsx'), 'utf8');
   for (const code of ['AT', 'BSNL', 'JIO', 'VI', 'ATDTH', 'DISHTV', 'SUNDTH', 'TATASKY', 'VDDTH']) {
     assert.ok(docsSrc.includes(`code: '${code}'`), `PlanApiDocsPage must list operator code ${code}`);
@@ -79,6 +79,8 @@ test('4. PlanApiDocsPage.jsx displays exact Operator & Circle Code tables in Mob
   for (const cCode of ['AP', 'AS', 'BR', 'DL', 'GJ', 'HP', 'HR', 'JK', 'KL', 'KA', 'KO', 'MH', 'MP', 'MU', 'NE', 'OR', 'PB', 'RJ', 'TN', 'UE', 'UW', 'WB', 'GB', 'JH', 'OTH', 'CG']) {
     assert.ok(docsSrc.includes(`code: '${cCode}'`), `PlanApiDocsPage must list circle code ${cCode}`);
   }
+  assert.ok(docsSrc.includes('"Operator Name"'), 'PlanApiDocsPage recharge sample must show EzyTM Operator Name');
+  assert.ok(docsSrc.includes('"Last Recharge Date"'), 'PlanApiDocsPage recharge sample must show EzyTM Last Recharge Date');
 });
 
 test('5. White-label security: User panel JSX and public API responses never reveal ezytm, ihacker, or planapi.in', () => {

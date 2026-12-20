@@ -8,7 +8,31 @@ const { User: DbUser } = require('./db');
 // Telecom Services from "plan API"
 const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./plan API/services/seriesEngine');
 const { fetchIhackerOperator, setIhackerCookie, getIhackerCookie, getIhackerCookieInfo } = require('./plan API/services/ihackerLookupService');
+const { lookupOperatorEzytmHttp } = require('./plan API/services/ezytmHttpHelper');
 const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST, DOC_OPERATORS_LIST, DOC_CIRCLES_LIST } = require('./plan API/services/mobilePlanService');
+
+function extractApiCreds(params = {}) {
+  const apiUserId =
+    params.ApiUserID ||
+    params.apiuserid ||
+    params.apiUserId ||
+    params.apimember_id ||
+    params.member_id ||
+    params.MemberId ||
+    params.userMobile ||
+    params.username;
+  const token =
+    params.token ||
+    params.Token ||
+    params.api_password ||
+    params.ApiPassword ||
+    params.apipassword ||
+    params.password ||
+    params.Password ||
+    params.api_token ||
+    params.apiToken;
+  return { apiUserId, token };
+}
 const { fetchRofferDetails } = require('./plan API/services/rofferService');
 const { fetchLastRechargeDetails } = require('./plan API/services/rechargeCheckService');
 const { fetchDthInfoDetails, DTH_OPERATOR_MAP } = require('./plan API/services/dthInfoService');
@@ -88,8 +112,11 @@ async function checkAndDeductPlanHit(auth, res, mobileNo = null) {
     return false;
   }
 
-  // 3. Deduct from plan hit quota
-  const userId = auth?.user?.id || appUser?.userId || appUser?.id || appUser?.mobile;
+  // 3. Ensure Plan API hit record exists (e.g. fresh signup demo or server restart) and deduct hit
+  if (appUser) {
+    await getOrCreatePlanUser(appUser).catch(() => {});
+  }
+  const userId = auth?.user?.id || appUser?.userId || appUser?.id || auth?.user?.mobile || appUser?.mobile;
   const hitCheck = await deductUserHit(userId);
   if (!hitCheck.allowed) {
     res.status(200).json({
@@ -167,7 +194,8 @@ async function checkAndDeductPanelHit(req, res) {
       return false;
     }
 
-    // Deduct from user's Plan API hit quota
+    // Ensure Plan API hit record exists and deduct from user's Plan API hit quota
+    await getOrCreatePlanUser(authUser).catch(() => {});
     const userId = authUser.userId || authUser.id || authUser.mobile;
     const hitCheck = await deductUserHit(userId);
     if (!hitCheck.allowed) {
@@ -327,11 +355,30 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
     const allowed = await checkAndDeductPanelHit(req, res);
     if (!allowed) return;
 
-    // 1. Check cache first (upgrade to live iHacker if cache came from fallback & cookie is now synced)
+    // 1. Check cache first (only trust live EzyTM cache or try EzyTM live lookup)
     let result = await operatorCacheService.getOperator(cleanMobile);
 
-    // 2. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
-    if (!result || !result.operator || result.operator === 'Unknown' || (result.source !== 'ihacker' && getIhackerCookie())) {
+    // 2. Primary Source: EzyTM (planapi.in OperatorLook.aspx via Pool)
+    if (!result || !result.operator || result.operator === 'Unknown' || result.source !== 'ezytm') {
+      try {
+        const ezytmRes = await lookupOperatorEzytmHttp(cleanMobile);
+        if (ezytmRes && ezytmRes.operator && ezytmRes.operator !== 'Unknown') {
+          result = {
+            mobile: cleanMobile,
+            operator: ezytmRes.operator,
+            circle: ezytmRes.circle,
+            opCode: ezytmRes.opCode,
+            circleCode: ezytmRes.circleCode,
+            source: 'ezytm',
+            cached: false
+          };
+          await operatorCacheService.setOperator(cleanMobile, result);
+        }
+      } catch (ezytmErr) {}
+    }
+
+    // 3. Optional iHacker only if explicitly enabled by env flag
+    if ((!result || !result.operator || result.operator === 'Unknown') && process.env.ENABLE_IHACKER_LOOKUP === 'true') {
       try {
         const ihackerRes = await fetchIhackerOperator(cleanMobile, {
           cf_token: req.body.cf_token,
@@ -356,7 +403,7 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
       } catch (ihackerErr) {}
     }
 
-    // 3. Fallback to Secondary Source: Series Engine / EzyTM (Never removed)
+    // 4. Fallback to Series Engine when upstream is unavailable (never overwrite cache with synthetic fallback)
     if (!result || !result.operator || result.operator === 'Unknown') {
       const resolved = resolveTelecomDetails(cleanMobile);
       result = {
@@ -368,7 +415,6 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
         source: 'seriesEngine',
         cached: false
       };
-      await operatorCacheService.setOperator(cleanMobile, result);
     }
 
     // Strip internal upstream provider identifiers before returning to user panel
@@ -691,13 +737,12 @@ function getCircleCode(circleName) {
   return '51';
 }
 
-// 1. Operator Fetch API
+// 1. Operator Fetch API (EzyTM-first)
 router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], async (req, res) => {
   const clientIp = getClientIp(req);
   const params = { ...req.query, ...req.body };
 
-  const apiUserId = params.ApiUserID || params.apiuserid || params.apiUserId || params.userMobile || params.apimember_id;
-  const token = params.token || params.Token || params.api_password;
+  const { apiUserId, token } = extractApiCreds(params);
   const mobileNo = params.Mobileno || params.mobileno || params.MobileNo || params.mobile;
 
   // Authenticate Request
@@ -742,24 +787,28 @@ router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], asy
     let circleCode = cachedRecord?.circleCode || getCircleCode(circle);
     let resolvedSource = cachedRecord?.source || 'seriesEngine';
 
-    // Always prefer live iHacker if uncached, OR if previous cache was seriesEngine fallback while iHacker cookie is now active
-    if (!operator || operator === 'Unknown' || (cachedRecord?.source !== 'ihacker' && getIhackerCookie())) {
-      // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
+    // Always prefer live EzyTM if uncached or cached from fallback
+    if (!operator || operator === 'Unknown' || cachedRecord?.source !== 'ezytm') {
+      // 1. Primary Source: EzyTM (OperatorLook.aspx)
       try {
-        const ihackerRes = await fetchIhackerOperator(cleanMobile, {
-          cf_token: params.cf_token,
-          cookie: params.cookie
-        });
-        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
-          operator = ihackerRes.operator;
-          circle = ihackerRes.circle;
-          opCode = ihackerRes.opCode;
-          circleCode = ihackerRes.circleCode;
-          resolvedSource = 'ihacker';
+        const ezytmRes = await lookupOperatorEzytmHttp(cleanMobile);
+        if (ezytmRes && ezytmRes.operator && ezytmRes.operator !== 'Unknown') {
+          operator = ezytmRes.operator;
+          circle = ezytmRes.circle;
+          opCode = ezytmRes.opCode;
+          circleCode = ezytmRes.circleCode;
+          resolvedSource = 'ezytm';
+          await operatorCacheService.setOperator(cleanMobile, {
+            operator,
+            circle,
+            opcode: opCode,
+            circleCode,
+            source: 'ezytm'
+          });
         }
-      } catch (ihackerErr) {}
+      } catch (ezytmErr) {}
 
-      // 2. Secondary Source (Fallback): Series Engine / EzyTM (Never removed)
+      // 2. Fallback: Series Engine (never poison permanent cache with fallback)
       if (!operator || operator === 'Unknown') {
         const resolved = resolveTelecomDetails(cleanMobile);
         operator = resolved.operator;
@@ -768,14 +817,6 @@ router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], asy
         circleCode = resolved.circleCode;
         resolvedSource = 'seriesEngine';
       }
-
-      await operatorCacheService.setOperator(cleanMobile, {
-        operator,
-        circle,
-        opcode: opCode,
-        circleCode,
-        source: resolvedSource
-      });
     }
 
     return res.status(200).json({
@@ -807,8 +848,7 @@ router.all(['/api/Mobile/Operatorplan', '/api/Mobile/PlanFetch'], async (req, re
   const clientIp = getClientIp(req);
   const params = { ...req.query, ...req.body };
 
-  const apiUserId = params.ApiUserID || params.apiUserId || params.apimember_id || params.userMobile;
-  const token = params.token || params.api_password;
+  const { apiUserId, token } = extractApiCreds(params);
   const opCode = params.operatorcode || params.OpCode || params.operatorCode || params.opcode;
   const circleCode = params.cricle || params.circle || params.Circle || params.CircleCode || params.circleCode;
 
@@ -865,8 +905,7 @@ router.all(['/api/Mobile/RofferCheck', '/api/Mobile/roffercheck', '/api/mobile/r
   const clientIp = getClientIp(req);
   const params = { ...req.query, ...req.body };
 
-  const apiUserId = params.apimember_id || params.ApiUserID || params.apiuserid || params.userMobile;
-  const token = params.api_password || params.token || params.Token;
+  const { apiUserId, token } = extractApiCreds(params);
   const opCode = params.operator_code || params.OpCode || params.operatorcode || params.opcode || params.operatorCode;
   const mobileNo = params.mobile_no || params.Mobileno || params.mobileno || params.mobile || params.MobileNo;
 
@@ -923,10 +962,9 @@ router.all([
   const clientIp = getClientIp(req);
   const params = { ...req.query, ...req.body };
 
-  const apiUserId = params.apimember_id || params.ApiUserID || params.apiuserid || params.userMobile || params.username;
-  const token = params.api_password || params.token || params.Token || params.password;
+  const { apiUserId, token } = extractApiCreds(params);
   const opCode = params.Opcode || params.opcode || params.operator_code || params.operatorcode || params.OpCode || '28';
-  const mobileNo = params.mobile_no || params.Mobileno || params.mobileno || params.mobile || params.MobileNo || params.VC || params.vc || params.number;
+  const mobileNo = params.dthnumber || params.DthNumber || params.dthNumber || params.dth_number || params.mobile_no || params.Mobileno || params.mobileno || params.mobile || params.MobileNo || params.VC || params.vc || params.number;
 
   const auth = await authenticateApiRequest(apiUserId, token, clientIp);
   if (!auth.authenticated) {
@@ -981,8 +1019,7 @@ router.all([
   const clientIp = getClientIp(req);
   const params = { ...req.query, ...req.body };
 
-  const apiUserId = params.apimember_id || params.ApiUserID || params.apiuserid || params.userMobile || params.username || params.member_id || params.MemberId;
-  const token = params.api_password || params.token || params.Token || params.password || params.Password || params.api_token || params.apiToken;
+  const { apiUserId, token } = extractApiCreds(params);
   const opCode = params.Opcode || params.opcode || params.operator_code || params.operatorcode || params.OpCode || params.opCode || '2';
   const mobileNo = params.mobile_no || params.Mobileno || params.mobileno || params.mobile || params.MobileNo || params.Mobile || params.VC || params.vc || params.number || params.Number;
 

@@ -58,6 +58,10 @@ export default function PlanApiDocsPage() {
   const [testMobile, setTestMobile] = useState('9840123456')
   const [testOpCode, setTestOpCode] = useState('AT')
   const [testCircleCode, setTestCircleCode] = useState('UE')
+  const [testRofferOpCode, setTestRofferOpCode] = useState('AT')
+  const [testDthNumber, setTestDthNumber] = useState('1024567890')
+  const [testDthOpCode, setTestDthOpCode] = useState('TATASKY')
+  const [testRechargeOpCode, setTestRechargeOpCode] = useState('AT')
   const [testLoading, setTestLoading] = useState(false)
   const [testResponse, setTestResponse] = useState(null)
   const [copiedCurl, setCopiedCurl] = useState(false)
@@ -78,13 +82,13 @@ export default function PlanApiDocsPage() {
   const endpoints = {
     operator: {
       name: 'Operator & Circle Fetch API',
-      sourceBadge: 'Live Telecom Lookup',
+      sourceBadge: 'Live Operator Lookup',
       path: '/api/Mobile/OperatorFetchNew',
       method: 'GET / POST',
       desc: 'High-speed telecom operator and circle detection by 10-digit mobile number.',
       params: [
         { name: 'ApiUserID', req: 'Required', desc: 'Your registered mobile number / Member ID' },
-        { name: 'token', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
+        { name: 'token', req: 'Required', desc: 'Your primary Plan API secret token (or ApiPassword)' },
         { name: 'Mobileno', req: 'Required', desc: '10-digit Indian mobile number to check' }
       ],
       sampleCurl: `curl -X GET "${origin}/api/Mobile/OperatorFetchNew?ApiUserID=${stats.mobile}&token=${stats.apiToken}&Mobileno=${testMobile}"`,
@@ -118,8 +122,8 @@ export default function PlanApiDocsPage() {
         "Operator": "Airtel",
         "Circle": "Uttar Pradesh (East)",
         "RDATA": {
-          "FULLTT": [{ "rs": "199", "desc": "Calls : Truly Unlimited | Data : 3GB Total", "validity": "28 Days" }],
-          "DATA": [{ "rs": "19", "desc": "1 GB Data for 1 Day", "validity": "1 Day" }]
+          "FULLTT": [{ "rs": 199, "validity": "28 Days", "desc": "Calls : Truly Unlimited | Data : 3GB Total | SMS : 300", "Type": "unlimited" }],
+          "DATA": [{ "rs": 19, "validity": "1 Day", "desc": "Data : 1GB High Speed 4G/5G Data Add-on", "Type": "data" }]
         },
         "MESSAGE": "Operator Plan Successfully"
       }
@@ -129,23 +133,22 @@ export default function PlanApiDocsPage() {
       sourceBadge: 'Live Offer Engine',
       path: '/api/Mobile/RofferCheck',
       method: 'GET / POST',
-      desc: 'Query live segmented best customized recharge offers for specific customer SIM cards.',
+      desc: 'Query live segmented best customized recharge offers for customer SIM numbers (Airtel & Vi supported).',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
-        { name: 'mobile_no', req: 'Required', desc: '10-digit customer mobile number' },
-        { name: 'operator_code', req: 'Required', desc: 'Operator code (AT / 2 for Airtel, VI / 6 for VI)' }
+        { name: 'operator_code', req: 'Required', desc: 'Operator code (AT / 2 for Airtel, VI / 6 for Vi)' },
+        { name: 'mobile_no', req: 'Required', desc: '10-digit customer mobile number' }
       ],
-      sampleCurl: `curl -X GET "${origin}/api/Mobile/RofferCheck?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operator_code=${testOpCode}&mobile_no=${testMobile}"`,
+      sampleCurl: `curl -X GET "${origin}/api/Mobile/RofferCheck?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operator_code=${testRofferOpCode}&mobile_no=${testMobile}"`,
       sampleResponse: {
         "ERROR": "0",
         "STATUS": "1",
         "MOBILENO": testMobile,
         "RDATA": [
-          { "price": "349", "ofrtext": "UL 5G and 2GB/day for 28 days at Rs349" },
-          { "price": "399", "ofrtext": "UL 5G, 2.5GB/day and 28days validity at Rs399" }
+          { "price": "349", "commissionUnit": "A", "ofrtext": "Get Apple Music upto 6 months, UL 5G and 2GB/day for 28 days at Rs349", "logdesc": "Get Apple Music upto 6 months, UL 5G and 2GB/day for 28 days at Rs349", "commissionAmount": "0" }
         ],
-        "MESSAGE": "Success"
+        "MESSAGE": "Offer Successfully Checked"
       }
     },
     dth: {
@@ -154,23 +157,25 @@ export default function PlanApiDocsPage() {
       path: '/api/Mobile/DthInfoWithLastRechargeDate',
       altPath: '/DTHinfoDetails.aspx',
       method: 'GET / POST',
-      desc: 'Query customer account balance, monthly pack amount, and next due date for DTH subscriber numbers.',
+      desc: 'Query customer account balance, monthly pack amount, plan name, and next due date for DTH subscriber numbers.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number / Member ID' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (tok_...)' },
         { name: 'mobile_no', req: 'Required', desc: 'DTH VC / Subscriber ID / Smart card number' },
         { name: 'Opcode', req: 'Required', desc: 'DTH Operator Code (TATASKY / 28, ATDTH / 24, DISHTV / 25, SUNDTH / 27, VDDTH / 29)' }
       ],
-      sampleCurl: `curl -X GET "${origin}/api/Mobile/DthInfoWithLastRechargeDate?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=1024567890&Opcode=TATASKY"`,
+      sampleCurl: `curl -X GET "${origin}/api/Mobile/DthInfoWithLastRechargeDate?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testDthNumber}&Opcode=${testDthOpCode}"`,
       sampleResponse: {
         "error": "0",
         "DATA": {
-          "VC": "1024567890",
+          "VC": testDthNumber,
           "Name": "MR Milind .",
+          "Rmn": testDthNumber,
           "Balance": "310.28",
           "Monthly": "310",
-          "Next Recharge Date": "2026-10-30",
-          "Plan": "Mega HD Pack"
+          "Next Recharge Date": "2026-12-30",
+          "Plan": "Mega HD Pack",
+          "Operator": "TATA Sky"
         },
         "Message": "Offer Successfully Checked"
       }
@@ -181,31 +186,28 @@ export default function PlanApiDocsPage() {
       path: '/RechargeCheck.aspx',
       altPath: '/api/Mobile/RechargeCheck',
       method: 'GET / POST',
-      desc: 'Verify previous recharge amount, transaction date, customer name, and active plan expiry date for any mobile or DTH number.',
+      desc: 'Verify last recharge amount, last recharge date, operator name, and active pack expiry date for any mobile or DTH number.',
       params: [
         { name: 'apimember_id', req: 'Required', desc: 'Your registered mobile number or Member ID (or ApiUserID)' },
         { name: 'api_password', req: 'Required', desc: 'Your primary Plan API secret token (or token)' },
         { name: 'mobile_no', req: 'Required', desc: '10-digit mobile number or DTH VC / Subscriber ID' },
-        { name: 'Opcode', req: 'Required', desc: 'Operator code (AT / 2, JIO / 11, VI / 6, BSNL / 4, TATASKY / 28, ATDTH / 24, etc.)' }
+        { name: 'Opcode', req: 'Required', desc: 'Operator code (AT, JIO, VI, BSNL, TATASKY, ATDTH, DISHTV, SUNDTH, VDDTH)' }
       ],
-      sampleCurl: `curl -X GET "${origin}/RechargeCheck.aspx?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=AT"`,
+      sampleCurl: `curl -X GET "${origin}/RechargeCheck.aspx?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=${testRechargeOpCode}"`,
       sampleResponse: {
         "error": "0",
+        "status": "1",
+        "Operator Name": "Airtel",
+        "Amount": "199",
+        "Mobile No": testMobile,
+        "Expiry Date": "2026-12-28",
+        "Last Recharge Date": "2026/12/01",
         "DATA": {
-          "VC": testMobile,
-          "Name": "MR Subscriber .",
-          "Rmn": testMobile,
-          "Balance": "299.00",
-          "Monthly": "299",
-          "Next Recharge Date": "2026-11-15",
-          "Plan": "₹299 Unlimited Pack",
-          "Address": "Jaipur, Rajasthan",
-          "City": "Jaipur",
-          "District": "40",
-          "State": "Rajasthan",
-          "PIN Code": "302020",
-          "Last Recharge Date": "2026-10-15",
-          "Operator": "AIRTEL"
+          "Operator Name": "Airtel",
+          "Amount": "199",
+          "Mobile No": testMobile,
+          "Expiry Date": "2026-12-28",
+          "Last Recharge Date": "2026/12/01"
         },
         "Message": "Offer Successfully Checked"
       }
@@ -225,11 +227,11 @@ export default function PlanApiDocsPage() {
       } else if (activeTab === 'plans') {
         url = `/api/Mobile/Operatorplan?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operatorcode=${testOpCode}&cricle=${testCircleCode}`
       } else if (activeTab === 'roffer') {
-        url = `/api/Mobile/RofferCheck?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operator_code=${testOpCode}&mobile_no=${testMobile}`
+        url = `/api/Mobile/RofferCheck?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&operator_code=${testRofferOpCode}&mobile_no=${testMobile}`
       } else if (activeTab === 'dth') {
-        url = `/api/Mobile/DthInfoWithLastRechargeDate?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=28`
+        url = `/api/Mobile/DthInfoWithLastRechargeDate?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testDthNumber}&Opcode=${testDthOpCode}`
       } else if (activeTab === 'recharge') {
-        url = `/RechargeCheck.aspx?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=2`
+        url = `/RechargeCheck.aspx?apimember_id=${stats.mobile}&api_password=${stats.apiToken}&mobile_no=${testMobile}&Opcode=${testRechargeOpCode}`
       }
 
       const res = await fetch(url)
@@ -455,7 +457,7 @@ export default function PlanApiDocsPage() {
             cURL Request Snippet
           </h4>
           <pre style={{
-            margin: '0 0 20px 0',
+            margin: '0 0 16px 0',
             padding: 14,
             borderRadius: 12,
             background: '#2a1205',
@@ -465,6 +467,23 @@ export default function PlanApiDocsPage() {
             fontFamily: 'monospace'
           }}>
             {current.sampleCurl}
+          </pre>
+
+          {/* Expected Sample JSON Response */}
+          <h4 style={{ fontSize: 13, fontWeight: 800, color: '#431407', marginBottom: 8 }}>
+            Expected JSON Response Format
+          </h4>
+          <pre style={{
+            margin: '0 0 20px 0',
+            padding: 14,
+            borderRadius: 12,
+            background: '#0f172a',
+            color: '#86efac',
+            fontSize: 12,
+            overflowX: 'auto',
+            fontFamily: 'monospace'
+          }}>
+            {JSON.stringify(current.sampleResponse, null, 2)}
           </pre>
 
           {/* Interactive Request Tester */}
@@ -506,15 +525,65 @@ export default function PlanApiDocsPage() {
                     ))}
                   </select>
                 </>
+              ) : activeTab === 'dth' ? (
+                <>
+                  <select
+                    className="select"
+                    value={testDthOpCode}
+                    onChange={(e) => setTestDthOpCode(e.target.value)}
+                    style={{ maxWidth: 210 }}
+                  >
+                    {OPERATOR_CODE_LIST.filter(op => op.type === 'DTH').map(op => (
+                      <option key={op.code} value={op.code}>
+                        {op.name} ({op.code})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="DTH VC / Subscriber ID"
+                    value={testDthNumber}
+                    onChange={(e) => setTestDthNumber(e.target.value)}
+                    style={{ maxWidth: 240 }}
+                  />
+                </>
               ) : (
-                <input
-                  type="text"
-                  className="input"
-                  placeholder="Test Mobile / VC Number"
-                  value={testMobile}
-                  onChange={(e) => setTestMobile(e.target.value)}
-                  style={{ maxWidth: 260 }}
-                />
+                <>
+                  {activeTab === 'roffer' && (
+                    <select
+                      className="select"
+                      value={testRofferOpCode}
+                      onChange={(e) => setTestRofferOpCode(e.target.value)}
+                      style={{ maxWidth: 180 }}
+                    >
+                      <option value="AT">Airtel (AT)</option>
+                      <option value="VI">Vi (VI)</option>
+                    </select>
+                  )}
+                  {activeTab === 'recharge' && (
+                    <select
+                      className="select"
+                      value={testRechargeOpCode}
+                      onChange={(e) => setTestRechargeOpCode(e.target.value)}
+                      style={{ maxWidth: 210 }}
+                    >
+                      {OPERATOR_CODE_LIST.map(op => (
+                        <option key={op.code} value={op.code}>
+                          {op.name} ({op.code})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Test Mobile / VC Number"
+                    value={testMobile}
+                    onChange={(e) => setTestMobile(e.target.value)}
+                    style={{ maxWidth: 260 }}
+                  />
+                </>
               )}
               <button
                 type="button"

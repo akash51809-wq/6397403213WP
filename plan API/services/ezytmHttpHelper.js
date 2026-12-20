@@ -81,62 +81,137 @@ async function getAuthCookieForAccount(account, timeoutMs = 4000) {
 }
 
 /**
- * Authenticates via rotation pool, loads `pagePath`, submits form params built by `buildParamsFn(html)`,
- * and returns `{ html, account }` for downstream parsing.
+ * Authenticates via rotation pool (with failover across active accounts), loads `pagePath`,
+ * submits form params built by `buildParamsFn(html)`, and returns `{ html, account }`.
  */
 async function submitEzytmPage(pagePath, buildParamsFn, timeoutMs = 4000) {
   const cleanPath = pagePath.startsWith('/') ? pagePath : `/${pagePath}`;
   const targetUrl = `https://planapi.in${cleanPath}`;
-  const account = await ezytmAccountService.getNextActiveAccount();
-  let cookie = await getAuthCookieForAccount(account, timeoutMs);
 
-  let pageGet = await fetch(targetUrl, {
-    headers: { 'Cookie': cookie, 'User-Agent': DEFAULT_USER_AGENT },
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-
-  let pageHtml = await pageGet.text();
-  if (pageHtml.includes('Login.aspx') || pageGet.status === 302) {
-    accountCookieMap.delete(account.username);
-    cookie = await getAuthCookieForAccount(account, timeoutMs);
-    pageGet = await fetch(targetUrl, {
-      headers: { 'Cookie': cookie, 'User-Agent': DEFAULT_USER_AGENT },
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    pageHtml = await pageGet.text();
+  const activeAccounts = await ezytmAccountService.getActiveAccounts().catch(() => []);
+  const candidateAccounts = [];
+  if (activeAccounts.length > 0) {
+    const first = await ezytmAccountService.getNextActiveAccount();
+    candidateAccounts.push(first);
+    for (const acc of activeAccounts) {
+      if (acc.username !== first.username && candidateAccounts.length < 3) {
+        candidateAccounts.push(acc);
+      }
+    }
+  } else {
+    candidateAccounts.push(await ezytmAccountService.getNextActiveAccount());
   }
 
-  const { vs, vsg, ev } = extractAspNetHiddenFields(pageHtml);
-  const params = new URLSearchParams();
-  params.append('__EVENTTARGET', 'ctl00$ContentPlaceHolder1$LinkButton1');
-  params.append('__EVENTARGUMENT', '');
-  params.append('__VIEWSTATE', vs);
-  params.append('__VIEWSTATEGENERATOR', vsg);
-  if (ev) params.append('__EVENTVALIDATION', ev);
+  let lastErr = null;
+  for (const account of candidateAccounts) {
+    try {
+      let cookie = await getAuthCookieForAccount(account, timeoutMs);
 
-  if (typeof buildParamsFn === 'function') {
-    buildParamsFn(params, pageHtml);
+      let pageGet = await fetch(targetUrl, {
+        headers: { 'Cookie': cookie, 'User-Agent': DEFAULT_USER_AGENT },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+
+      let pageHtml = await pageGet.text();
+      if (pageHtml.includes('Login.aspx') || pageGet.status === 302) {
+        accountCookieMap.delete(account.username);
+        cookie = await getAuthCookieForAccount(account, timeoutMs);
+        pageGet = await fetch(targetUrl, {
+          headers: { 'Cookie': cookie, 'User-Agent': DEFAULT_USER_AGENT },
+          signal: AbortSignal.timeout(timeoutMs)
+        });
+        pageHtml = await pageGet.text();
+      }
+
+      const { vs, vsg, ev } = extractAspNetHiddenFields(pageHtml);
+      const params = new URLSearchParams();
+      params.append('__EVENTTARGET', 'ctl00$ContentPlaceHolder1$LinkButton1');
+      params.append('__EVENTARGUMENT', '');
+      params.append('__VIEWSTATE', vs);
+      params.append('__VIEWSTATEGENERATOR', vsg);
+      if (ev) params.append('__EVENTVALIDATION', ev);
+
+      if (typeof buildParamsFn === 'function') {
+        buildParamsFn(params, pageHtml);
+      }
+
+      const pagePost = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Cookie': cookie,
+          'User-Agent': DEFAULT_USER_AGENT,
+          'Referer': targetUrl
+        },
+        body: params.toString(),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+
+      const html = await pagePost.text();
+      return { html, account };
+    } catch (err) {
+      lastErr = err;
+    }
   }
 
-  const pagePost = await fetch(targetUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Cookie': cookie,
-      'User-Agent': DEFAULT_USER_AGENT,
-      'Referer': targetUrl
-    },
-    body: params.toString(),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
+  throw lastErr || new Error('Upstream pool request failed');
+}
 
-  const html = await pagePost.text();
-  return { html, account };
+async function lookupOperatorEzytmHttp(mobileNumber) {
+  const cleanMobile = String(mobileNumber || '').trim().replace(/\D/g, '').slice(-10);
+  if (!cleanMobile || cleanMobile.length !== 10) return null;
+
+  const { OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./seriesEngine');
+  const { html, account } = await submitEzytmPage('/OperatorLook.aspx', (params) => {
+    params.append('ctl00$ContentPlaceHolder1$TxtRechMobLoo', cleanMobile);
+  }, 4500);
+
+  const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  const opMatch = text.match(/Operator\s*Name\s*:\s*([A-Za-z0-9\s&().-]+?)(?=Circle\s*Name|Mobile\s*No|$)/i);
+  const cirMatch = text.match(/Circle\s*Name\s*:\s*([A-Za-z0-9\s&().-]+?)(?=Mobile\s*No|Operator\s*Name|$)/i);
+
+  const operator = opMatch ? opMatch[1].trim() : '';
+  const circle = cirMatch ? cirMatch[1].trim() : '';
+
+  if (!operator || operator.toLowerCase() === 'unknown') {
+    ezytmAccountService.recordAccountFailure(account.id, 'No EzyTM OperatorLook result').catch(() => {});
+    throw new Error('No operator returned from EzyTM OperatorLook');
+  }
+
+  ezytmAccountService.recordAccountSuccess(account.id).catch(() => {});
+
+  const upperOp = operator.toUpperCase();
+  let opCode = '2';
+  for (const [k, v] of Object.entries(OPERATOR_CODE_MAP)) {
+    if (upperOp.includes(k) || k.includes(upperOp)) {
+      opCode = v;
+      break;
+    }
+  }
+
+  const upperCir = (circle || '').toUpperCase();
+  let circleCode = '54';
+  for (const [k, v] of Object.entries(CIRCLE_CODE_MAP)) {
+    if (upperCir.includes(k) || k.includes(upperCir)) {
+      circleCode = v;
+      break;
+    }
+  }
+
+  return {
+    mobile: cleanMobile,
+    operator: upperOp.includes('AIRTEL') ? 'AIRTEL' : (upperOp.includes('JIO') ? 'JIO' : (upperOp.includes('VI') || upperOp.includes('VODAFONE') || upperOp.includes('IDEA') ? 'VI' : (upperOp.includes('BSNL') ? 'BSNL' : operator))),
+    circle: circle || 'India',
+    opCode,
+    circleCode,
+    source: 'ezytm'
+  };
 }
 
 module.exports = {
   parseSetCookie,
   getAuthCookieForAccount,
   submitEzytmPage,
+  lookupOperatorEzytmHttp,
   accountCookieMap
 };

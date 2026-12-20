@@ -205,6 +205,36 @@ async function revokeApiClient(clientId, userId) {
   }
 }
 
+async function verifyMainPortalToken(apiUserId, cleanUserId, cleanToken, tokenHash) {
+  try {
+    const mainDb = require('../../db');
+    if (mainDb && mainDb.User) {
+      const mainUser = await mainDb.User.findOne({
+        $and: [
+          { $or: [{ mobile: cleanUserId }, { username: cleanUserId }, { userId: String(apiUserId).trim() }] },
+          { $or: [{ apiTokenHash: tokenHash }, { apiToken: cleanToken }] }
+        ]
+      });
+      if (mainUser) {
+        if (mainUser.status && mainUser.status !== 'active') {
+          return { authenticated: false, reason: 'Account not active' };
+        }
+        return {
+          authenticated: true,
+          user: {
+            id: mainUser.userId,
+            name: mainUser.name || mainUser.username,
+            mobile: mainUser.mobile || cleanUserId,
+            role: mainUser.role || 'user'
+          },
+          client: { id: 'portal_api_token', name: 'Portal API Token' }
+        };
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
 /**
  * Thoroughly Authenticate an API Request (User + Client + Token + IP Whitelist)
  */
@@ -334,6 +364,9 @@ async function authenticateApiRequest(apiUserId, token, clientIp) {
       }
     }
 
+    const portalAuth = await verifyMainPortalToken(apiUserId, cleanUserId, cleanToken, tokenHash);
+    if (portalAuth) return portalAuth;
+
     return { authenticated: false, reason: 'Invalid credentials' };
   } else {
     // Local fallback store
@@ -376,27 +409,32 @@ async function authenticateApiRequest(apiUserId, token, clientIp) {
       }
     }
 
-    // Direct User API Token match
+    // Direct User API Token match (Plan API local store)
     const user = users.find(u =>
       (u.mobile.slice(-10) === cleanUserId || u.id === apiUserId) &&
       (u.apiToken === cleanToken || timingSafeEqual(u.apiToken || '', cleanToken))
     );
 
-    if (!user) return { authenticated: false, reason: 'Invalid credentials' };
-    if (user.status && user.status !== 'Active') return { authenticated: false, reason: 'Account not active' };
+    if (user) {
+      if (user.status && user.status !== 'Active') return { authenticated: false, reason: 'Account not active' };
+      return {
+        authenticated: true,
+        user: {
+          id: user.id,
+          name: user.name,
+          mobile: user.mobile,
+          remainingHits: user.remainingHits,
+          totalHits: user.totalHits,
+          usedHits: user.usedHits
+        },
+        client: { id: 'local_default', name: 'Local Default' }
+      };
+    }
 
-    return {
-      authenticated: true,
-      user: {
-        id: user.id,
-        name: user.name,
-        mobile: user.mobile,
-        remainingHits: user.remainingHits,
-        totalHits: user.totalHits,
-        usedHits: user.usedHits
-      },
-      client: { id: 'local_default', name: 'Local Default' }
-    };
+    const portalAuth = await verifyMainPortalToken(apiUserId, cleanUserId, cleanToken, tokenHash);
+    if (portalAuth) return portalAuth;
+
+    return { authenticated: false, reason: 'Invalid credentials' };
   }
 }
 
