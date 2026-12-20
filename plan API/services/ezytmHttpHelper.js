@@ -23,8 +23,9 @@ function extractAspNetHiddenFields(html) {
 }
 
 async function getAuthCookieForAccount(account, timeoutMs = 4000) {
-  const username = (account && account.username) || process.env.PLANAPI_USERNAME || '8840457632';
-  const password = (account && account.password) || process.env.PLANAPI_PASSWORD || '123456';
+  const envUser = (process.env.PLANAPI_USERNAME && process.env.PLANAPI_USERNAME !== '8840457632') ? process.env.PLANAPI_USERNAME : '';
+  const username = (account && account.username) || envUser || '9936099385';
+  const password = (account && account.password) || (envUser ? process.env.PLANAPI_PASSWORD : '') || 'amart@74';
 
   const cached = accountCookieMap.get(username);
   if (cached && (Date.now() - cached.lastAuthLoginTime < 15 * 60 * 1000)) {

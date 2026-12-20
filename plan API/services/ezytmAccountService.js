@@ -64,10 +64,10 @@ async function queryDb(sql, params) {
  * Single default primary account if store is completely empty
  */
 function getDefaultSeedAccounts() {
-  const defaultUser = (config.username && /^\d{10}$/.test(config.username) && config.username !== 'admin') 
-    ? config.username 
-    : '8840457632';
-  const defaultPass = config.password || '123456';
+  const defaultUser = (config.username && /^\d{10}$/.test(config.username) && config.username !== 'admin' && config.username !== '8840457632')
+    ? config.username
+    : '9936099385';
+  const defaultPass = (defaultUser === config.username && config.password) ? config.password : 'amart@74';
 
   return [
     {
@@ -377,10 +377,14 @@ async function deleteAccount(id) {
 async function getNextActiveAccount() {
   const activeAccounts = await getActiveAccounts();
   if (activeAccounts.length === 0) {
+    const fallbackUser = (config.username && /^\d{10}$/.test(config.username) && config.username !== '8840457632')
+      ? config.username
+      : '9936099385';
+    const fallbackPass = (fallbackUser === config.username && config.password) ? config.password : 'amart@74';
     return {
       id: 'EZY_CONFIG_FALLBACK',
-      username: config.username || '8840457632',
-      password: config.password || '123456',
+      username: fallbackUser,
+      password: fallbackPass,
       label: 'Config Fallback'
     };
   }
