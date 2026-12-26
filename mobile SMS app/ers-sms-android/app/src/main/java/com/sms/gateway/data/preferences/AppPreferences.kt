@@ -69,16 +69,35 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putInt(KEY_PREFERRED_SIM, value).apply()
 
     // 1. Allow SIM for Send Outgoing Msg (Option 1)
-    // -1 = Both/Auto, 0 = SIM 1, 1 = SIM 2
+    // -1 = Both/Auto, 0 = SIM 1, 1 = SIM 2, -2 = None/Disabled
     var outgoingSimPreference: Int
         get() = prefs.getInt(KEY_OUTGOING_SIM, -1)
         set(value) = prefs.edit().putInt(KEY_OUTGOING_SIM, value).apply()
 
     // 2. Allow Forward Incoming Msg (Option 2)
-    // -1 = Both, 0 = SIM 1, 1 = SIM 2
+    // -1 = Both, 0 = SIM 1, 1 = SIM 2, -2 = None/Disabled
     var incomingSimPreference: Int
         get() = prefs.getInt(KEY_INCOMING_SIM, -1)
         set(value) = prefs.edit().putInt(KEY_INCOMING_SIM, value).apply()
+
+    fun isOutgoingSim1Enabled(): Boolean = outgoingSimPreference == -1 || outgoingSimPreference == 0
+    fun isOutgoingSim2Enabled(): Boolean = outgoingSimPreference == -1 || outgoingSimPreference == 1
+    fun isIncomingSim1Enabled(): Boolean = incomingSimPreference == -1 || incomingSimPreference == 0
+    fun isIncomingSim2Enabled(): Boolean = incomingSimPreference == -1 || incomingSimPreference == 1
+
+    fun buildSimSettingsMap(): Map<String, Any> {
+        return mapOf(
+            "incomingSim1" to isIncomingSim1Enabled(),
+            "incomingSim2" to isIncomingSim2Enabled(),
+            "outgoingSim1" to isOutgoingSim1Enabled(),
+            "outgoingSim2" to isOutgoingSim2Enabled(),
+            "incomingSimPreference" to incomingSimPreference,
+            "outgoingSimPreference" to outgoingSimPreference,
+            "autoForwardEnabled" to isAutoForwardEnabled,
+            "senderFilterMode" to senderIdFilterMode,
+            "senderWhitelist" to senderIdWhitelist
+        )
+    }
 
     // 3. Choose SMS Sender ID Filter (Option 3)
     // "all" = All senders, "custom" = Only specified sender IDs

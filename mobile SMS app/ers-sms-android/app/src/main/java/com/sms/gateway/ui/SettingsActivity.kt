@@ -35,6 +35,7 @@ class SettingsActivity : AppCompatActivity() {
         when (prefs.outgoingSimPreference) {
             0 -> binding.rbOutSim1.isChecked = true
             1 -> binding.rbOutSim2.isChecked = true
+            -2 -> binding.rbOutNone.isChecked = true
             else -> binding.rbOutBoth.isChecked = true
         }
 
@@ -42,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
         when (prefs.incomingSimPreference) {
             0 -> binding.rbInSim1.isChecked = true
             1 -> binding.rbInSim2.isChecked = true
+            -2 -> binding.rbInNone.isChecked = true
             else -> binding.rbInBoth.isChecked = true
         }
 
@@ -107,6 +109,7 @@ class SettingsActivity : AppCompatActivity() {
             prefs.outgoingSimPreference = when {
                 binding.rbOutSim1.isChecked -> 0
                 binding.rbOutSim2.isChecked -> 1
+                binding.rbOutNone.isChecked -> -2
                 else -> -1
             }
 
@@ -114,6 +117,7 @@ class SettingsActivity : AppCompatActivity() {
             prefs.incomingSimPreference = when {
                 binding.rbInSim1.isChecked -> 0
                 binding.rbInSim2.isChecked -> 1
+                binding.rbInNone.isChecked -> -2
                 else -> -1
             }
 
@@ -128,9 +132,9 @@ class SettingsActivity : AppCompatActivity() {
 
             Toast.makeText(this, "सेटिंग्स सफलतापूर्वक सेव हो गई!", Toast.LENGTH_SHORT).show()
 
-            // If service is enabled, reconnect socket so updated settings/SIMs are pushed to server
+            // If service is enabled, push updated SIM settings immediately (or reconnect if needed)
             if (prefs.isServiceEnabled && prefs.isConfigured()) {
-                app.socketManager.disconnect()
+                app.socketManager.sendDeviceSettingsUpdate()
                 app.socketManager.connect()
             }
 

@@ -25,6 +25,7 @@
     <string name="sim_opt_both">Both (दोनों सिम / ऑटो)</string>
     <string name="sim_opt_1">SIM 1 (सिर्फ सिम 1)</string>
     <string name="sim_opt_2">SIM 2 (सिर्फ सिम 2)</string>
+    <string name="sim_opt_none">None / Off (बंद - कोई सिम नहीं)</string>
 
     <!-- Settings: Option 2 - Incoming Forwarding SIM Selection -->
     <string name="label_incoming_sim">2. इनकमिंग फॉरवर्डिंग सिम (Allow Forward Incoming Msg)</string>

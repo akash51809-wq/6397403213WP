@@ -67,7 +67,7 @@ test('2. dthInfoService, rofferService, and rechargeCheckService support EzyTM +
 
 test('3. planRouter uses EzyTM OperatorLook.aspx for OperatorFetchNew without leaking API token as cf_token', () => {
   const routerSrc = fs.readFileSync(path.join(ROOT, 'planRouter.js'), 'utf8');
-  assert.ok(routerSrc.includes('lookupOperatorEzytmHttp(cleanMobile)'), 'planRouter must call lookupOperatorEzytmHttp');
+  assert.ok(routerSrc.includes('lookupOperatorWithCache(cleanMobile)') || routerSrc.includes('lookupOperatorEzytmHttp(cleanMobile)'), 'planRouter must call lookupOperatorWithCache or lookupOperatorEzytmHttp');
   assert.ok(!routerSrc.includes('params.cf_token || params.token'), 'Must not pass Plan API token as Turnstile cf_token');
 });
 

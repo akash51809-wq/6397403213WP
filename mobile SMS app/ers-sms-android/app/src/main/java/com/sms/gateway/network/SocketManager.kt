@@ -199,14 +199,26 @@ class SocketManager(private val context: Context) {
             deviceName = app.preferences.deviceName,
             batteryLevel = batteryInfo.first,
             isCharging = batteryInfo.second,
-            simCards = sims
+            simCards = sims,
+            simSettings = app.preferences.buildSimSettingsMap()
         )
 
         sendMessage("device_register", payload)
         sendDeviceRegistrationHttp(payload)
     }
 
+    fun sendDeviceSettingsUpdate() {
+        val app = context.applicationContext as App
+        val simSettings = app.preferences.buildSimSettingsMap()
+        sendMessage("device_settings_update", mapOf(
+            "deviceId" to app.preferences.deviceId,
+            "simSettings" to simSettings
+        ))
+        sendDeviceRegistration()
+    }
+
     private fun sendDeviceRegistrationHttp(payload: RegisterPayload) {
+        val app = context.applicationContext as App
         val httpBase = getHttpBaseUrl()
         if (httpBase.isBlank()) return
 
@@ -217,7 +229,8 @@ class SocketManager(private val context: Context) {
                 "deviceName" to payload.deviceName,
                 "batteryLevel" to payload.batteryLevel,
                 "isCharging" to payload.isCharging,
-                "simCards" to payload.simCards
+                "simCards" to payload.simCards,
+                "simSettings" to (payload.simSettings ?: app.preferences.buildSimSettingsMap())
             ))
 
             val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()

@@ -29,8 +29,20 @@ class SmsSendManager(private val context: Context) {
     ): Boolean {
         return try {
             val app = context.applicationContext as App
-            // Enforce user outgoing SIM preference: 0 for SIM1, 1 for SIM2, -1 for Both/Auto
+            // Enforce user outgoing SIM preference: 0 for SIM1, 1 for SIM2, -1 for Both/Auto, -2 for None/Off
             val outgoingPref = app.preferences.outgoingSimPreference
+            if (outgoingPref == -2) {
+                App.addLog(SmsItem(
+                    id = messageId,
+                    address = phoneNumber,
+                    message = "[आउटगोइंग SMS बंद है] $messageText",
+                    type = SmsType.SENT,
+                    simSlot = 0,
+                    status = SmsStatus.FAILED
+                ))
+                app.socketManager.emitSmsStatus(messageId, "FAILED", "Outgoing SMS disabled on this device")
+                return false
+            }
             val preferredSlot = when (outgoingPref) {
                 0 -> 0 // Force SIM 1
                 1 -> 1 // Force SIM 2

@@ -68,9 +68,10 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_delivery_sms_id ON webhook_deliveries(sms_id);
   `);
 
-  // Migration for tenant isolation and revocable device credentials
+  // Migration for tenant isolation, revocable device credentials, and per-device SIM settings
   try { db.exec(`ALTER TABLE devices ADD COLUMN owner_user_id TEXT DEFAULT 'ADMIN';`); } catch (e) {}
   try { db.exec(`ALTER TABLE devices ADD COLUMN device_token TEXT DEFAULT '';`); } catch (e) {}
+  try { db.exec(`ALTER TABLE devices ADD COLUMN sim_settings_json TEXT DEFAULT '{}';`); } catch (e) {}
   try { db.exec(`ALTER TABLE sms_messages ADD COLUMN owner_user_id TEXT DEFAULT 'ADMIN';`); } catch (e) {}
   try { db.exec(`ALTER TABLE webhook_deliveries ADD COLUMN owner_user_id TEXT DEFAULT 'ADMIN';`); } catch (e) {}
   try {
@@ -218,21 +219,76 @@ function getAllSettings() {
   }
 }
 
+function normalizeSimSettings(raw) {
+  let obj = raw;
+  if (typeof raw === 'string') {
+    try { obj = JSON.parse(raw); } catch (e) { obj = {}; }
+  }
+  if (!obj || typeof obj !== 'object') obj = {};
+
+  const outPref = obj.outgoingSimPreference !== undefined ? Number(obj.outgoingSimPreference) : null;
+  const inPref = obj.incomingSimPreference !== undefined ? Number(obj.incomingSimPreference) : null;
+
+  const outgoingSim1 = obj.outgoingSim1 !== undefined
+    ? Boolean(obj.outgoingSim1)
+    : (outPref === null ? true : (outPref === -1 || outPref === 0));
+  const outgoingSim2 = obj.outgoingSim2 !== undefined
+    ? Boolean(obj.outgoingSim2)
+    : (outPref === null ? true : (outPref === -1 || outPref === 1));
+
+  const incomingSim1 = obj.incomingSim1 !== undefined
+    ? Boolean(obj.incomingSim1)
+    : (inPref === null ? true : (inPref === -1 || inPref === 0));
+  const incomingSim2 = obj.incomingSim2 !== undefined
+    ? Boolean(obj.incomingSim2)
+    : (inPref === null ? true : (inPref === -1 || inPref === 1));
+
+  return {
+    incomingSim1,
+    incomingSim2,
+    outgoingSim1,
+    outgoingSim2,
+    autoForwardEnabled: obj.autoForwardEnabled !== undefined ? Boolean(obj.autoForwardEnabled) : true,
+    senderFilterMode: obj.senderFilterMode || 'all',
+    senderWhitelist: obj.senderWhitelist || ''
+  };
+}
+
+function hydrateDeviceRow(row) {
+  if (!row) return null;
+  let simCards = [];
+  try { simCards = JSON.parse(row.sim_cards_json || '[]'); } catch (e) {}
+  const simSettings = normalizeSimSettings(row.sim_settings_json || '{}');
+  return {
+    ...row,
+    simCards,
+    sim_count: simCards.length || 2,
+    simSettings
+  };
+}
+
 // Devices Helpers
 function upsertDevice(dev) {
   const now = Date.now();
   const ownerUserId = dev.ownerUserId || 'ADMIN';
   const deviceToken = dev.deviceToken || '';
+  const hasIncomingSimSettings = dev.simSettings && typeof dev.simSettings === 'object';
+  const existing = getDevice(dev.deviceId);
+  const mergedSimSettings = hasIncomingSimSettings
+    ? normalizeSimSettings(dev.simSettings)
+    : (existing ? existing.simSettings : normalizeSimSettings({}));
+  const simSettingsJson = JSON.stringify(mergedSimSettings);
 
   const stmt = db.prepare(`
     INSERT INTO devices (
-      device_id, device_name, battery_level, is_charging, sim_cards_json, is_online, last_seen_at, created_at, owner_user_id, device_token
-    ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+      device_id, device_name, battery_level, is_charging, sim_cards_json, sim_settings_json, is_online, last_seen_at, created_at, owner_user_id, device_token
+    ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
     ON CONFLICT(device_id) DO UPDATE SET
       device_name = excluded.device_name,
       battery_level = excluded.battery_level,
       is_charging = excluded.is_charging,
       sim_cards_json = excluded.sim_cards_json,
+      sim_settings_json = CASE WHEN ? = 1 THEN excluded.sim_settings_json ELSE devices.sim_settings_json END,
       is_online = 1,
       last_seen_at = excluded.last_seen_at,
       owner_user_id = CASE WHEN devices.owner_user_id IS NULL OR devices.owner_user_id = 'ADMIN' THEN excluded.owner_user_id ELSE devices.owner_user_id END,
@@ -245,10 +301,12 @@ function upsertDevice(dev) {
     dev.batteryLevel !== undefined ? dev.batteryLevel : 100,
     dev.isCharging ? 1 : 0,
     JSON.stringify(dev.simCards || []),
+    simSettingsJson,
     now,
     now,
     ownerUserId,
-    deviceToken
+    deviceToken,
+    hasIncomingSimSettings ? 1 : 0
   );
 
   // Async Dual-Write to PostgreSQL
@@ -282,14 +340,38 @@ function upsertDevice(dev) {
   } catch (e) {}
 }
 
+function updateDeviceSimSettings(deviceId, rawSimSettings) {
+  const normalized = normalizeSimSettings(rawSimSettings);
+  db.prepare(`UPDATE devices SET sim_settings_json = ?, last_seen_at = ? WHERE device_id = ?`)
+    .run(JSON.stringify(normalized), Date.now(), deviceId);
+  return normalized;
+}
+
+function deleteDevice(deviceId, ownerUserId = null) {
+  if (!deviceId) return false;
+  let info;
+  if (ownerUserId) {
+    info = db.prepare('DELETE FROM devices WHERE device_id = ? AND owner_user_id = ?').run(deviceId, ownerUserId);
+  } else {
+    info = db.prepare('DELETE FROM devices WHERE device_id = ?').run(deviceId);
+  }
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      if (ownerUserId) {
+        pgMod.query('DELETE FROM sms_devices WHERE device_id = $1 AND owner_user_id = $2', [deviceId, ownerUserId]).catch(() => {});
+      } else {
+        pgMod.query('DELETE FROM sms_devices WHERE device_id = $1', [deviceId]).catch(() => {});
+      }
+    }
+  } catch (e) {}
+  return info && info.changes > 0;
+}
+
 function getDeviceByToken(token) {
   if (!token) return null;
   const row = db.prepare('SELECT * FROM devices WHERE device_token = ?').get(token);
-  if (!row) return null;
-  return {
-    ...row,
-    simCards: JSON.parse(row.sim_cards_json || '[]')
-  };
+  return hydrateDeviceRow(row);
 }
 
 function updateDeviceConfig(deviceId, webhookUrl, senderWhitelist) {
@@ -316,11 +398,7 @@ function setDeviceOnlineStatus(deviceId, isOnline) {
 
 function getDevice(deviceId) {
   const row = db.prepare('SELECT * FROM devices WHERE device_id = ?').get(deviceId);
-  if (!row) return null;
-  return {
-    ...row,
-    simCards: JSON.parse(row.sim_cards_json || '[]')
-  };
+  return hydrateDeviceRow(row);
 }
 
 function getAllDevices(ownerUserId = null) {
@@ -330,10 +408,7 @@ function getAllDevices(ownerUserId = null) {
   } else {
     rows = db.prepare('SELECT * FROM devices ORDER BY last_seen_at DESC').all();
   }
-  return rows.map(r => ({
-    ...r,
-    simCards: JSON.parse(r.sim_cards_json || '[]')
-  }));
+  return rows.map(hydrateDeviceRow);
 }
 
 // SMS Messages Helpers
@@ -562,6 +637,9 @@ module.exports = {
   setSetting,
   getAllSettings,
   upsertDevice,
+  normalizeSimSettings,
+  updateDeviceSimSettings,
+  deleteDevice,
   getDeviceByToken,
   updateDeviceConfig,
   setDeviceOnlineStatus,

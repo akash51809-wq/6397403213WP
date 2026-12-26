@@ -13,7 +13,8 @@ data class RegisterPayload(
     @SerializedName("deviceName") val deviceName: String,
     @SerializedName("batteryLevel") val batteryLevel: Int,
     @SerializedName("isCharging") val isCharging: Boolean,
-    @SerializedName("simCards") val simCards: List<SimInfo>
+    @SerializedName("simCards") val simCards: List<SimInfo>,
+    @SerializedName("simSettings") val simSettings: Map<String, Any>? = null
 )
 
 data class SendSmsCommand(

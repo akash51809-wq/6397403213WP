@@ -119,8 +119,9 @@ export default function SmsSendPage() {
                   value={simSlot} 
                   onChange={e => setSimSlot(Number(e.target.value))}
                 >
-                  <option value={0}>SIM 1 (Default)</option>
-                  <option value={1}>SIM 2</option>
+                  <option value={0}>Auto (Enabled SIMs · Round-Robin)</option>
+                  <option value={1}>SIM 1</option>
+                  <option value={2}>SIM 2</option>
                 </select>
               </div>
 
@@ -131,12 +132,18 @@ export default function SmsSendPage() {
                   value={selectedDevice} 
                   onChange={e => setSelectedDevice(e.target.value)}
                 >
-                  <option value="">Auto Select (Online Device)</option>
-                  {devices.map(d => (
-                    <option key={d.device_id} value={d.device_id}>
-                      {d.device_name || d.device_id} ({d.is_online ? 'Online' : 'Offline'})
-                    </option>
-                  ))}
+                  <option value="">Auto Route (Respecting Device SIM Settings)</option>
+                  {devices.map(d => {
+                    const s = d.simSettings || {}
+                    const o1 = s.outgoingSim1 !== false
+                    const o2 = s.outgoingSim2 !== false
+                    const outTag = (o1 && o2) ? 'SIM 1+2 Out' : (o1 ? 'SIM 1 Out' : (o2 ? 'SIM 2 Out' : 'Outgoing OFF'))
+                    return (
+                      <option key={d.device_id} value={d.device_id}>
+                        {d.device_name || d.device_id} ({d.is_online ? 'Online' : 'Offline'} · {outTag})
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
             </div>

@@ -66,23 +66,25 @@ describe('iHacker Operator & Circle Lookup - 2nd Source Verification', () => {
     assert.strictEqual(fallback.circleCode, '54');
   });
 
-  test('6. planRouter.js routes reference ihackerLookupService and preserve seriesEngine fallback', () => {
+  test('6. planRouter.js routes reference ihackerLookupService and use EzyTM lookup (no Series Engine)', () => {
     const fs = require('fs');
     const path = require('path');
     const routerCode = fs.readFileSync(path.join(__dirname, '../planRouter.js'), 'utf-8');
 
     assert.ok(routerCode.includes('fetchIhackerOperator'), 'planRouter must import fetchIhackerOperator');
-    assert.ok(routerCode.includes('resolveTelecomDetails'), 'planRouter must preserve resolveTelecomDetails');
+    assert.ok(routerCode.includes('lookupOperatorWithCache'), 'planRouter must use lookupOperatorWithCache');
+    assert.ok(!routerCode.includes('seriesEngine'), 'planRouter must NOT depend on seriesEngine');
     assert.ok(routerCode.includes('/api/settings/ihacker'), 'planRouter must include admin settings for iHacker');
   });
 
-  test('7. plan API/server.js references ihackerLookupService as primary source', () => {
+  test('7. plan API/server.js references ihackerLookupService and uses EzyTM lookup (no Series Engine)', () => {
     const fs = require('fs');
     const path = require('path');
     const serverCode = fs.readFileSync(path.join(__dirname, '../plan API/server.js'), 'utf-8');
 
     assert.ok(serverCode.includes('fetchIhackerOperator'), 'server.js must import fetchIhackerOperator');
     assert.ok(serverCode.includes('browserManager'), 'server.js must keep browserManager (EzyTM)');
-    assert.ok(serverCode.includes('resolveTelecomDetails'), 'server.js must keep resolveTelecomDetails');
+    assert.ok(serverCode.includes('lookupOperatorWithCache'), 'server.js must use lookupOperatorWithCache');
+    assert.ok(!serverCode.includes('seriesEngine'), 'server.js must NOT depend on seriesEngine');
   });
 });

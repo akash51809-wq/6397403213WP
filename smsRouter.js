@@ -24,10 +24,12 @@ function getLocalIp() {
 
 const localIp = getLocalIp();
 
-// In-Memory store for active connected Android sockets & sent outbox
+// In-Memory store for active connected Android sockets, pairing tokens, & sent outbox
 const phoneSockets = new Map(); // deviceId -> ws
+const pendingPairingTokens = new Map(); // token -> { ownerUserId, deviceLabel, createdAt }
 const outboxMessages = [];
-let roundRobinSimIndex = 0; // Alternates between 0 (SIM 1) and 1 (SIM 2) when simSlot=0 (1 by 1 from both SIM)
+let roundRobinSimIndex = 0; // Legacy fallback toggle
+let roundRobinRouteIndex = 0; // Round-robin across eligible (device, SIM) routes
 
 /**
  * Initialize WebSocket server for ERS SMS Gateway Android App
@@ -54,11 +56,15 @@ function initSmsWebSocket(server) {
         isAuthenticated = true;
         authenticatedOwnerUserId = 'ADMIN';
       } else if (apiKey) {
-        // Alternatively, check if apiKey matches a registered device token
+        // Alternatively, check if apiKey matches a registered device token or pending QR pairing token
         const dev = db.getDeviceByToken(apiKey);
         if (dev) {
           isAuthenticated = true;
           authenticatedOwnerUserId = dev.owner_user_id || 'ADMIN';
+        } else if (pendingPairingTokens.has(apiKey)) {
+          const pending = pendingPairingTokens.get(apiKey);
+          isAuthenticated = true;
+          authenticatedOwnerUserId = pending.ownerUserId || 'ADMIN';
         }
       }
 
@@ -84,18 +90,30 @@ function initSmsWebSocket(server) {
           const event = msg.event;
           const data = msg.data || {};
 
-          // 1. Device Registration & SIM info from phone
+          // 1. Device Registration & SIM info + SIM routing settings from phone
           if (event === 'device_register') {
+            const incomingSimSettings = data.simSettings || (
+              (data.incomingSim1 !== undefined || data.outgoingSim1 !== undefined || data.incomingSimPreference !== undefined || data.outgoingSimPreference !== undefined)
+                ? data
+                : undefined
+            );
             db.upsertDevice({
               deviceId: data.deviceId || deviceId,
               deviceName: data.deviceName || 'Android Device',
               batteryLevel: data.batteryLevel !== undefined ? data.batteryLevel : 100,
               isCharging: !!data.isCharging,
               simCards: data.simCards || [],
+              simSettings: incomingSimSettings,
               ownerUserId: authenticatedOwnerUserId || 'ADMIN',
               deviceToken: (apiKey !== expectedKey) ? apiKey : ''
             });
             console.log(`[SMS Gateway] Device registered: ${data.deviceName || deviceId} | SIMs: ${(data.simCards || []).length} | Battery: ${data.batteryLevel}% | Owner: ${authenticatedOwnerUserId}`);
+          }
+
+          // 1b. Live SIM routing settings update from mobile app
+          else if (event === 'device_settings_update') {
+            const updated = db.updateDeviceSimSettings(data.deviceId || deviceId, data.simSettings || data);
+            console.log(`[SMS Gateway] SIM settings synced from ${deviceId}: In(S1=${updated.incomingSim1},S2=${updated.incomingSim2}) Out(S1=${updated.outgoingSim1},S2=${updated.outgoingSim2})`);
           }
 
           // 2. Incoming SMS received by phone
@@ -104,6 +122,15 @@ function initSmsWebSocket(server) {
             const message = data.message || data.body || data.text || data.msg || '';
             const simSlot = data.simSlot !== undefined ? data.simSlot : (data.slot !== undefined ? data.slot : 0);
             const timestamp = data.timestamp || Date.now();
+
+            // Respect device's synced incoming SIM settings on server too
+            const regDev = db.getDevice(deviceId);
+            if (regDev && regDev.simSettings) {
+              const s = regDev.simSettings;
+              if (s.autoForwardEnabled === false) return;
+              if (Number(simSlot) === 0 && s.incomingSim1 === false) return;
+              if (Number(simSlot) === 1 && s.incomingSim2 === false) return;
+            }
 
             if (db.isDuplicateSms(sender, message, 60000)) {
               console.log(`[SMS Gateway] Duplicate SMS skipped from ${sender}`);
@@ -216,10 +243,12 @@ router.get('/api/sms/status', authRequired, (req, res) => {
   }
 });
 
-// 2. GET PAIRING QR CODE
+// 2. GET PAIRING QR CODE (Supports ?newDevice=1 for multi-device pairing)
 router.get('/api/sms/qr', authRequired, async (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
+    const isNewDevice = req.query.newDevice === '1' || req.query.newDevice === 'true';
+    const deviceLabel = String(req.query.deviceLabel || '').trim();
     let apiKey = '';
 
     if (isAdmin) {
@@ -231,22 +260,22 @@ router.get('/api/sms/qr', authRequired, async (req, res) => {
     } else {
       // Non-admin: NEVER expose master API key! Provide or create tenant deviceToken
       const userDevices = db.getAllDevices(req.user.userId);
-      const existingWithToken = userDevices.find(d => d.device_token && d.device_token.length > 0);
+      const existingWithToken = !isNewDevice ? userDevices.find(d => d.device_token && d.device_token.length > 0) : null;
       if (existingWithToken) {
         apiKey = existingWithToken.device_token;
       } else {
         const crypto = require('crypto');
         apiKey = 'dt_' + crypto.randomBytes(16).toString('hex');
-        const pairingDeviceId = `dev_${req.user.userId.toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now().toString(36)}`;
-        db.upsertDevice({
-          deviceId: pairingDeviceId,
-          deviceName: `${req.user.name || req.user.userId}'s Phone`,
-          batteryLevel: 100,
-          isCharging: false,
-          simCards: [],
+        pendingPairingTokens.set(apiKey, {
           ownerUserId: req.user.userId,
-          deviceToken: apiKey
+          deviceLabel,
+          createdAt: Date.now()
         });
+        // Prune stale pairing tokens older than 24h
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        for (const [k, v] of pendingPairingTokens.entries()) {
+          if (v.createdAt < cutoff) pendingPairingTokens.delete(k);
+        }
       }
     }
 
@@ -278,7 +307,7 @@ router.get('/api/sms/qr', authRequired, async (req, res) => {
     const qrData = JSON.stringify({
       serverUrl,
       apiKey,
-      deviceName: `${req.user.name || req.user.userId} SMS Gateway`
+      ...(deviceLabel ? { deviceLabel } : {})
     });
 
     const qrCodeDataUrl = await QRCode.toDataURL(qrData, {
@@ -330,6 +359,9 @@ router.post('/api/sms/devices/register', async (req, res) => {
       if (dev) {
         authorized = true;
         ownerUserId = dev.owner_user_id || 'ADMIN';
+      } else if (pendingPairingTokens.has(apiKey)) {
+        authorized = true;
+        ownerUserId = pendingPairingTokens.get(apiKey).ownerUserId || 'ADMIN';
       }
     }
 
@@ -347,17 +379,46 @@ router.post('/api/sms/devices/register', async (req, res) => {
 
     const data = req.body || {};
     const devId = data.deviceId || req.headers['x-device-id'] || 'android_phone';
+    const incomingSimSettings = data.simSettings || (
+      (data.incomingSim1 !== undefined || data.outgoingSim1 !== undefined || data.incomingSimPreference !== undefined || data.outgoingSimPreference !== undefined)
+        ? data
+        : undefined
+    );
     db.upsertDevice({
       deviceId: devId,
       deviceName: data.deviceName || 'Android Device',
       batteryLevel: data.batteryLevel !== undefined ? Number(data.batteryLevel) : 100,
       isCharging: !!data.isCharging,
       simCards: data.simCards || [],
+      simSettings: incomingSimSettings,
       ownerUserId: ownerUserId,
       deviceToken: (apiKey && apiKey !== expectedKey) ? apiKey : ''
     });
     db.setDeviceOnlineStatus(devId, true);
     res.json({ success: true, message: 'Device registered successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 3c. DELETE CONNECTED DEVICE (Owner-scoped)
+router.delete('/api/sms/devices/:deviceId', authRequired, (req, res) => {
+  try {
+    const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
+    const ownerUserId = isAdmin ? null : req.user.userId;
+    const { deviceId } = req.params;
+
+    const liveWs = phoneSockets.get(deviceId);
+    if (liveWs && (isAdmin || liveWs.ownerUserId === req.user.userId)) {
+      try { liveWs.close(1000, 'Device removed from dashboard'); } catch (e) {}
+      phoneSockets.delete(deviceId);
+    }
+
+    const removed = db.deleteDevice(deviceId, ownerUserId);
+    if (!removed) {
+      return res.status(404).json({ success: false, message: 'Device not found or unauthorized.' });
+    }
+    res.json({ success: true, message: 'Device removed successfully.' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -724,36 +785,113 @@ async function handleSendSms(req, res) {
     const isAdminUser = user.role === 'admin' || String(user.userId).toUpperCase() === 'ADMIN';
     const ownerUserId = user.userId || 'ADMIN';
 
-    const outboxItem = {
-      id: messageId,
-      ownerUserId: ownerUserId,
-      recipient: recipient,
-      message: message,
-      simSlot: requestedSimSlot, // 0 = 1 by 1 from both SIM, 1 = SIM 1, 2 = SIM 2
-      dispatchSim: targetHardwareSimSlot + 1, // 1 or 2
-      simSelection: simSelectionDesc,
-      deviceId: deviceId || 'default',
-      status: 'QUEUED',
-      createdAt: formatISTDate(Date.now())
-    };
-
-    // If active phone WebSocket is connected, dispatch SMS directly to target or first available Android phone
-    // Tenant isolation: Standard users can only send SMS through their own registered devices
+    // Tenant isolation + Per-device Outgoing SIM Routing
     const eligibleSockets = Array.from(phoneSockets.values()).filter(ws => {
       if (ws.readyState !== WebSocket.OPEN) return false;
       return isAdminUser || ws.ownerUserId === ownerUserId;
     });
 
+    const getDeviceOutCaps = (devId) => {
+      const dev = db.getDevice(devId);
+      const s = dev?.simSettings || {};
+      return {
+        allowSim1: s.outgoingSim1 !== false,
+        allowSim2: s.outgoingSim2 !== false,
+        deviceName: dev?.device_name || devId
+      };
+    };
+
     let targetSocket = null;
-    if (deviceId && phoneSockets.has(deviceId)) {
+    let routedHardwareSlot = targetHardwareSimSlot;
+    let routedSimDesc = simSelectionDesc;
+    let routedDeviceId = deviceId || 'default';
+
+    if (deviceId) {
       const specificWs = phoneSockets.get(deviceId);
       if (specificWs && specificWs.readyState === WebSocket.OPEN && (isAdminUser || specificWs.ownerUserId === ownerUserId)) {
+        const caps = getDeviceOutCaps(deviceId);
+        if (requestedSimSlot === 1 && !caps.allowSim1) {
+          return res.status(400).json({
+            success: false,
+            status: false,
+            code: 'OUTGOING_SIM_DISABLED',
+            message: `Device "${caps.deviceName}" ke Mobile App me SIM 1 Outgoing SMS band (OFF) hai.`
+          });
+        }
+        if (requestedSimSlot === 2 && !caps.allowSim2) {
+          return res.status(400).json({
+            success: false,
+            status: false,
+            code: 'OUTGOING_SIM_DISABLED',
+            message: `Device "${caps.deviceName}" ke Mobile App me SIM 2 Outgoing SMS band (OFF) hai.`
+          });
+        }
+        if (requestedSimSlot === 0) {
+          if (!caps.allowSim1 && !caps.allowSim2) {
+            return res.status(400).json({
+              success: false,
+              status: false,
+              code: 'OUTGOING_SIM_DISABLED',
+              message: `Device "${caps.deviceName}" ke Mobile App me Outgoing SMS band (OFF) hai.`
+            });
+          }
+          if (caps.allowSim1 && !caps.allowSim2) {
+            routedHardwareSlot = 0;
+            routedSimDesc = 'SIM 1 (Device Allowed)';
+          } else if (!caps.allowSim1 && caps.allowSim2) {
+            routedHardwareSlot = 1;
+            routedSimDesc = 'SIM 2 (Device Allowed)';
+          }
+        }
         targetSocket = specificWs;
+        routedDeviceId = specificWs.deviceId;
       }
+    } else if (eligibleSockets.length > 0) {
+      // Build list of all enabled (socket, hardwareSlot) routes across connected devices
+      const routes = [];
+      for (const ws of eligibleSockets) {
+        const caps = getDeviceOutCaps(ws.deviceId);
+        if (requestedSimSlot === 1) {
+          if (caps.allowSim1) routes.push({ ws, slot: 0, desc: `SIM 1 (${caps.deviceName})` });
+        } else if (requestedSimSlot === 2) {
+          if (caps.allowSim2) routes.push({ ws, slot: 1, desc: `SIM 2 (${caps.deviceName})` });
+        } else {
+          if (caps.allowSim1) routes.push({ ws, slot: 0, desc: `Auto SIM 1 (${caps.deviceName})` });
+          if (caps.allowSim2) routes.push({ ws, slot: 1, desc: `Auto SIM 2 (${caps.deviceName})` });
+        }
+      }
+
+      if (routes.length === 0) {
+        return res.status(400).json({
+          success: false,
+          status: false,
+          code: 'NO_OUTGOING_SIM_ENABLED',
+          message: requestedSimSlot === 0
+            ? 'Kisi bhi connected mobile device me Outgoing SMS enable nahi hai (App Settings me SIM 1 ya SIM 2 Outgoing ON karein).'
+            : `Kisi bhi connected mobile device me SIM ${requestedSimSlot} Outgoing SMS enable nahi hai.`
+        });
+      }
+
+      const chosen = routes[roundRobinRouteIndex % routes.length];
+      roundRobinRouteIndex = (roundRobinRouteIndex + 1) % routes.length;
+      targetSocket = chosen.ws;
+      routedHardwareSlot = chosen.slot;
+      routedSimDesc = chosen.desc;
+      routedDeviceId = chosen.ws.deviceId;
     }
-    if (!targetSocket && eligibleSockets.length > 0) {
-      targetSocket = eligibleSockets[0];
-    }
+
+    const outboxItem = {
+      id: messageId,
+      ownerUserId: ownerUserId,
+      recipient: recipient,
+      message: message,
+      simSlot: requestedSimSlot,
+      dispatchSim: routedHardwareSlot + 1,
+      simSelection: routedSimDesc,
+      deviceId: routedDeviceId,
+      status: 'QUEUED',
+      createdAt: formatISTDate(Date.now())
+    };
 
     if (targetSocket) {
       try {
@@ -763,11 +901,11 @@ async function handleSendSms(req, res) {
             messageId: messageId,
             phoneNumber: outboxItem.recipient,
             message: outboxItem.message,
-            simSlot: targetHardwareSimSlot // Hardware slot: 0 for SIM 1, 1 for SIM 2
+            simSlot: routedHardwareSlot // Hardware slot: 0 for SIM 1, 1 for SIM 2
           }
         }));
         outboxItem.status = 'DISPATCHED_TO_PHONE';
-        console.log(`[SMS Gateway] Dispatched SMS ${messageId} to connected Android phone (${outboxItem.deviceId}) via hardware slot ${targetHardwareSimSlot} (${simSelectionDesc}) [Owner: ${ownerUserId}]`);
+        console.log(`[SMS Gateway] Dispatched SMS ${messageId} to connected Android phone (${outboxItem.deviceId}) via hardware slot ${routedHardwareSlot} (${routedSimDesc}) [Owner: ${ownerUserId}]`);
       } catch (sendErr) {
         console.warn('[SMS Gateway] Failed sending to phone socket:', sendErr.message);
       }
@@ -781,14 +919,15 @@ async function handleSendSms(req, res) {
     res.json({
       success: true,
       status: true,
-      message: outboxItem.status === 'DISPATCHED_TO_PHONE' 
-        ? `SMS to ${recipient} dispatched via SIM ${targetHardwareSimSlot + 1} (${simSelectionDesc}).`
+      message: outboxItem.status === 'DISPATCHED_TO_PHONE'
+        ? `SMS to ${recipient} dispatched via ${outboxItem.deviceId} · SIM ${routedHardwareSlot + 1} (${routedSimDesc}).`
         : `SMS to ${recipient} queued (Gateway currently offline. Will dispatch when phone connects).`,
       messageId: messageId,
       recipient: recipient,
       simSlot: requestedSimSlot,
-      dispatchSim: targetHardwareSimSlot + 1,
-      simSelection: simSelectionDesc,
+      dispatchSim: routedHardwareSlot + 1,
+      simSelection: routedSimDesc,
+      deviceId: outboxItem.deviceId,
       sms: outboxItem
     });
   } catch (err) {

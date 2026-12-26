@@ -55,13 +55,12 @@ class ScanQrActivity : AppCompatActivity() {
                 if (!serverUrl.isNullOrBlank() && !apiKey.isNullOrBlank()) {
                     app.preferences.serverUrl = serverUrl
                     app.preferences.apiKey = apiKey
-                    val devName = when {
-                        json.has("deviceName") -> json.get("deviceName").asString
-                        json.has("name") -> json.get("name").asString
+                    val devLabel = when {
+                        json.has("deviceLabel") -> json.get("deviceLabel").asString
                         else -> null
                     }
-                    if (!devName.isNullOrBlank()) {
-                        app.preferences.deviceName = devName
+                    if (!devLabel.isNullOrBlank()) {
+                        app.preferences.deviceName = devLabel
                     }
                     success = true
                 }

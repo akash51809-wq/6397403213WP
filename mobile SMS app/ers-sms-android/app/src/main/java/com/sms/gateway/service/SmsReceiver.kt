@@ -62,9 +62,19 @@ class SmsReceiver : BroadcastReceiver() {
                 }
             }
 
-            // 1. Enforce Option 2: Allow Forward Incoming Msg (SIM1/SIM2/Both)
+            // 1. Enforce Option 2: Allow Forward Incoming Msg (SIM1/SIM2/Both/None)
             val incomingPref = app.preferences.incomingSimPreference
-            if (incomingPref == 0 && simSlot != 0) {
+            if (incomingPref == -2) {
+                App.addLog(SmsItem(
+                    address = sender,
+                    message = "[इनकमिंग फॉरवर्डिंग बंद है - सर्वर पर नहीं भेजा गया] $fullText",
+                    timestamp = timestamp,
+                    type = SmsType.RECEIVED,
+                    simSlot = simSlot,
+                    status = SmsStatus.FAILED
+                ))
+                return
+            } else if (incomingPref == 0 && simSlot != 0) {
                 App.addLog(SmsItem(
                     address = sender,
                     message = "[SIM 2 एसएमएस ड्रॉप किया गया - सिर्फ SIM 1 फॉरवर्डिंग अनुमति है] $fullText",

@@ -6,9 +6,9 @@ const { authRequired, User } = require('./auth');
 const { User: DbUser } = require('./db');
 
 // Telecom Services from "plan API"
-const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./plan API/services/seriesEngine');
+const { OPERATOR_CODE_MAP, CIRCLE_CODE_MAP, mapOperatorCode, mapCircleCode } = require('./plan API/services/telecomCodes');
 const { fetchIhackerOperator, setIhackerCookie, getIhackerCookie, getIhackerCookieInfo } = require('./plan API/services/ihackerLookupService');
-const { lookupOperatorEzytmHttp } = require('./plan API/services/ezytmHttpHelper');
+const { lookupOperatorEzytmHttp, lookupOperatorWithCache } = require('./plan API/services/ezytmHttpHelper');
 const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST, DOC_OPERATORS_LIST, DOC_CIRCLES_LIST } = require('./plan API/services/mobilePlanService');
 
 function extractApiCreds(params = {}) {
@@ -355,66 +355,22 @@ router.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res) => {
     const allowed = await checkAndDeductPanelHit(req, res);
     if (!allowed) return;
 
-    // 1. Check cache first (only trust live EzyTM cache or try EzyTM live lookup)
-    let result = await operatorCacheService.getOperator(cleanMobile);
-
-    // 2. Primary Source: EzyTM (planapi.in OperatorLook.aspx via Pool)
-    if (!result || !result.operator || result.operator === 'Unknown' || result.source !== 'ezytm') {
-      try {
-        const ezytmRes = await lookupOperatorEzytmHttp(cleanMobile);
-        if (ezytmRes && ezytmRes.operator && ezytmRes.operator !== 'Unknown') {
-          result = {
-            mobile: cleanMobile,
-            operator: ezytmRes.operator,
-            circle: ezytmRes.circle,
-            opCode: ezytmRes.opCode,
-            circleCode: ezytmRes.circleCode,
-            source: 'ezytm',
-            cached: false
-          };
-          await operatorCacheService.setOperator(cleanMobile, result);
-        }
-      } catch (ezytmErr) {}
+    // 1. Cache-First + Coalesced EzyTM OperatorLook lookup (no Series Engine / prefix guessing)
+    let result = null;
+    try {
+      result = await lookupOperatorWithCache(cleanMobile);
+    } catch (ezytmErr) {
+      return res.status(502).json({
+        success: false,
+        message: 'Operator and circle lookup failed. Please try again.'
+      });
     }
 
-    // 3. Optional iHacker only if explicitly enabled by env flag
-    if ((!result || !result.operator || result.operator === 'Unknown') && process.env.ENABLE_IHACKER_LOOKUP === 'true') {
-      try {
-        const ihackerRes = await fetchIhackerOperator(cleanMobile, {
-          cf_token: req.body.cf_token,
-          cookie: req.body.cookie
-        });
-        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
-          result = {
-            mobile: cleanMobile,
-            operator: ihackerRes.operator,
-            operatorFull: ihackerRes.operatorFull,
-            circle: ihackerRes.circle,
-            opCode: ihackerRes.opCode,
-            circleCode: ihackerRes.circleCode,
-            series: ihackerRes.series,
-            productType: ihackerRes.productType,
-            formatted: ihackerRes.formatted,
-            source: 'ihacker',
-            cached: false
-          };
-          await operatorCacheService.setOperator(cleanMobile, result);
-        }
-      } catch (ihackerErr) {}
-    }
-
-    // 4. Fallback to Series Engine when upstream is unavailable (never overwrite cache with synthetic fallback)
-    if (!result || !result.operator || result.operator === 'Unknown') {
-      const resolved = resolveTelecomDetails(cleanMobile);
-      result = {
-        mobile: cleanMobile,
-        operator: resolved.operator,
-        circle: resolved.circle,
-        opCode: resolved.opCode,
-        circleCode: resolved.circleCode,
-        source: 'seriesEngine',
-        cached: false
-      };
+    if (!result || !result.operator || !result.circle) {
+      return res.status(502).json({
+        success: false,
+        message: 'Operator and circle lookup returned incomplete data.'
+      });
     }
 
     // Strip internal upstream provider identifiers before returning to user panel
@@ -718,23 +674,13 @@ router.get('/api/plans/pricing', (req, res) => {
 // 2. PUBLIC DEVELOPER REST APIs (Compatible with third-party software)
 // -------------------------------------------------------------
 
-// Helper code mappings for developer APIs
+// Helper code mappings for developer APIs (official maps only; never guess defaults)
 function getOpCode(operatorName) {
-  if (!operatorName) return '2';
-  const clean = operatorName.toUpperCase().trim();
-  for (const [key, val] of Object.entries(OPERATOR_CODE_MAP)) {
-    if (clean.includes(key) || key.includes(clean)) return val;
-  }
-  return '2';
+  return mapOperatorCode(operatorName);
 }
 
 function getCircleCode(circleName) {
-  if (!circleName) return '51';
-  const clean = circleName.toUpperCase().trim();
-  for (const [key, val] of Object.entries(CIRCLE_CODE_MAP)) {
-    if (clean.includes(key) || key.includes(clean)) return val;
-  }
-  return '51';
+  return mapCircleCode(circleName);
 }
 
 // 1. Operator Fetch API (EzyTM-first)
@@ -780,53 +726,28 @@ router.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], asy
   const cleanMobile = String(mobileNo).trim().replace(/\D/g, '').slice(-10);
 
   try {
-    let cachedRecord = await operatorCacheService.getOperator(cleanMobile);
-    let operator = cachedRecord?.operator;
-    let circle = cachedRecord?.circle;
-    let opCode = cachedRecord?.opcode || getOpCode(operator);
-    let circleCode = cachedRecord?.circleCode || getCircleCode(circle);
-    let resolvedSource = cachedRecord?.source || 'seriesEngine';
-
-    // Always prefer live EzyTM if uncached or cached from fallback
-    if (!operator || operator === 'Unknown' || cachedRecord?.source !== 'ezytm') {
-      // 1. Primary Source: EzyTM (OperatorLook.aspx)
-      try {
-        const ezytmRes = await lookupOperatorEzytmHttp(cleanMobile);
-        if (ezytmRes && ezytmRes.operator && ezytmRes.operator !== 'Unknown') {
-          operator = ezytmRes.operator;
-          circle = ezytmRes.circle;
-          opCode = ezytmRes.opCode;
-          circleCode = ezytmRes.circleCode;
-          resolvedSource = 'ezytm';
-          await operatorCacheService.setOperator(cleanMobile, {
-            operator,
-            circle,
-            opcode: opCode,
-            circleCode,
-            source: 'ezytm'
-          });
-        }
-      } catch (ezytmErr) {}
-
-      // 2. Fallback: Series Engine (never poison permanent cache with fallback)
-      if (!operator || operator === 'Unknown') {
-        const resolved = resolveTelecomDetails(cleanMobile);
-        operator = resolved.operator;
-        circle = resolved.circle;
-        opCode = resolved.opCode;
-        circleCode = resolved.circleCode;
-        resolvedSource = 'seriesEngine';
-      }
+    const resolved = await lookupOperatorWithCache(cleanMobile);
+    if (!resolved || !resolved.operator || !resolved.circle) {
+      return res.status(200).json({
+        "ERROR": "1",
+        "STATUS": "0",
+        "Mobile": cleanMobile,
+        "Operator": "null",
+        "OpCode": "null",
+        "Circle": "null",
+        "CircleCode": "null",
+        "Message": "Operator lookup failed"
+      });
     }
 
     return res.status(200).json({
       "ERROR": "0",
       "STATUS": "1",
       "Mobile": cleanMobile,
-      "Operator": operator || "AIRTEL",
-      "OpCode": opCode || "2",
-      "Circle": circle || "UP East",
-      "CircleCode": circleCode || "54",
+      "Operator": resolved.operator,
+      "OpCode": resolved.opCode || "",
+      "Circle": resolved.circle,
+      "CircleCode": resolved.circleCode || "",
       "Message": "Successfully"
     });
   } catch (err) {

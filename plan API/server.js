@@ -12,7 +12,8 @@ const { createApiClient, getApiClients, updateApiClient, regenerateApiClientToke
 const { generateAndSaveOtp, verifyOtp } = require('./services/otpService');
 const { loginAdmin } = require('./services/adminService');
 const { getPlans, savePlan, deletePlan, getPayments, createPaymentRequest, approvePayment, rejectPayment } = require('./services/planService');
-const { resolveTelecomDetails, OPERATOR_CODE_MAP, CIRCLE_CODE_MAP } = require('./services/seriesEngine');
+const { mapOperatorCode, mapCircleCode } = require('./services/telecomCodes');
+const { lookupOperatorWithCache } = require('./services/ezytmHttpHelper');
 const { fetchIhackerOperator } = require('./services/ihackerLookupService');
 const { fetchOperatorPlans, OPERATORS_LIST, CIRCLES_LIST } = require('./services/mobilePlanService');
 const { fetchRofferDetails } = require('./services/rofferService');
@@ -31,23 +32,13 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
-// Helper code mappings
+// Helper code mappings (official maps only; never guess defaults)
 function getOpCode(operatorName) {
-  if (!operatorName) return '2';
-  const clean = operatorName.toUpperCase().trim();
-  for (const [key, val] of Object.entries(OPERATOR_CODE_MAP)) {
-    if (clean.includes(key) || key.includes(clean)) return val;
-  }
-  return '2';
+  return mapOperatorCode(operatorName);
 }
 
 function getCircleCode(circleName) {
-  if (!circleName) return '51';
-  const clean = circleName.toUpperCase().trim();
-  for (const [key, val] of Object.entries(CIRCLE_CODE_MAP)) {
-    if (clean.includes(key) || key.includes(clean)) return val;
-  }
-  return '51';
+  return mapCircleCode(circleName);
 }
 
 // ---------------- GLOBAL MIDDLEWARE ---------------- //
@@ -688,82 +679,19 @@ app.all(['/api/Mobile/OperatorFetchNew', '/api/mobile/operatorfetchnew'], apiRat
   const cleanMobile = String(mobileNo).trim().replace(/\D/g, '').slice(-10);
 
   try {
-    let operator = null;
-    let circle = null;
-    let opCode = null;
-    let circleCode = null;
-
-    // 1. Check 2-Midnight persistent cache across all users
-    const cachedRecord = await operatorCacheService.getOperator(cleanMobile);
-    if (cachedRecord) {
-      operator = cachedRecord.operator;
-      circle = cachedRecord.circle;
-      opCode = cachedRecord.opcode || getOpCode(operator);
-      circleCode = cachedRecord.circleCode || getCircleCode(circle);
-    } else {
-      // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
-      try {
-        const ihackerRes = await fetchIhackerOperator(cleanMobile);
-        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
-          operator = ihackerRes.operator;
-          circle = ihackerRes.circle;
-          opCode = ihackerRes.opCode;
-          circleCode = ihackerRes.circleCode;
-          await operatorCacheService.setOperator(cleanMobile, {
-            operator,
-            circle,
-            opcode: opCode,
-            circleCode
-          });
-        }
-      } catch (ihackerErr) {}
-
-      // 2. Secondary Source (Fallback): EzyTM Browser Automation
-      if (!operator || operator === 'Unknown') {
-        try {
-          const liveRes = await browserManager.lookupOperator(cleanMobile);
-          if (liveRes && liveRes.operator && liveRes.operator !== 'Unknown') {
-            operator = liveRes.operator;
-            circle = liveRes.circle;
-            opCode = getOpCode(operator);
-            circleCode = getCircleCode(circle);
-            await operatorCacheService.setOperator(cleanMobile, {
-              operator,
-              circle,
-              opcode: opCode,
-              circleCode
-            });
-          }
-        } catch (liveErr) {
-          logger.warn('Live operator scrape notice', { mobile: cleanMobile, error: liveErr.message });
-        }
-      }
-
-      if (!operator || operator === 'Unknown') {
-        const resolved = resolveTelecomDetails(cleanMobile);
-        operator = resolved.operator;
-        circle = resolved.circle;
-        opCode = resolved.opCode;
-        circleCode = resolved.circleCode;
-
-        await operatorCacheService.setOperator(cleanMobile, {
-          operator,
-          circle,
-          opcode: opCode,
-          circleCode
-        });
-      }
+    const resolved = await lookupOperatorWithCache(cleanMobile);
+    if (!resolved || !resolved.operator || !resolved.circle) {
+      throw new Error('Operator lookup returned incomplete data');
     }
 
-    const elapsedMs = (performance.now() - t0).toFixed(4);
     return res.status(200).json({
       "ERROR": "0",
       "STATUS": "1",
       "Mobile": cleanMobile,
-      "Operator": operator || "AIRTEL",
-      "OpCode": opCode || "2",
-      "Circle": circle || "UP East",
-      "CircleCode": circleCode || "54",
+      "Operator": resolved.operator,
+      "OpCode": resolved.opCode || "",
+      "Circle": resolved.circle,
+      "CircleCode": resolved.circleCode || "",
       "Message": "Successfully"
     });
   } catch (error) {
@@ -1144,41 +1072,9 @@ app.post(['/api/lookup/operator', '/api/lookup/full'], async (req, res, next) =>
 
     const cleanMobile = String(mobile).trim().replace(/\D/g, '').slice(-10);
 
-    let result = await operatorCacheService.getOperator(cleanMobile);
-
-    if (!result) {
-      // 1. Primary Source: iHacker (Live ported/MNP data from ihacker.in/phonelookup/)
-      try {
-        const ihackerRes = await fetchIhackerOperator(cleanMobile);
-        if (ihackerRes && ihackerRes.operator && ihackerRes.operator !== 'Unknown') {
-          result = ihackerRes;
-          await operatorCacheService.setOperator(cleanMobile, result);
-        }
-      } catch (ihackerErr) {}
-
-      // 2. Secondary Source (Fallback): EzyTM Browser Automation
-      if (!result || !result.operator || result.operator === 'Unknown') {
-        try {
-          const liveRes = await browserManager.lookupOperator(cleanMobile);
-          if (liveRes && liveRes.operator && liveRes.operator !== 'Unknown') {
-            result = liveRes;
-            await operatorCacheService.setOperator(cleanMobile, result);
-          }
-        } catch (liveErr) {
-          logger.warn(`Live scrape notice for ${cleanMobile}: ${liveErr.message}`);
-        }
-      }
-
-      if (!result || !result.operator || result.operator === 'Unknown') {
-        const resolved = resolveTelecomDetails(cleanMobile);
-        result = {
-          mobile: cleanMobile,
-          operator: resolved.operator,
-          circle: resolved.circle,
-          cached: true
-        };
-        await operatorCacheService.setOperator(cleanMobile, result);
-      }
+    const result = await lookupOperatorWithCache(cleanMobile);
+    if (!result || !result.operator || !result.circle) {
+      return res.status(502).json({ success: false, message: 'Operator lookup failed.' });
     }
 
     const elapsedMs = (performance.now() - t0).toFixed(4);

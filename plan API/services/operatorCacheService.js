@@ -4,9 +4,30 @@ const db = require('./db');
 const logger = require('./logger');
 
 const CACHE_FILE = path.join(__dirname, '..', 'data', 'operator_cache.json');
+const MAX_MEMORY_CACHE_SIZE = Number(process.env.OPERATOR_MEMORY_CACHE_MAX) || 50000;
 
 // In-Memory Fast Cache Map (<0.001 ms lookup)
 const memoryCache = new Map();
+let jsonSaveTimer = null;
+let jsonWriteInProgress = false;
+let jsonWritePending = false;
+
+function setMemoryRecord(cleanMobile, record) {
+  const expiresAtMs = record.expiresAtMs || (record.expires_at ? new Date(record.expires_at).getTime() : 0);
+  if (!expiresAtMs || expiresAtMs <= Date.now()) return;
+  const entry = {
+    ...record,
+    source: record.source || 'ezytm',
+    expiresAtMs
+  };
+  if (memoryCache.has(cleanMobile)) {
+    memoryCache.delete(cleanMobile);
+  } else if (memoryCache.size >= MAX_MEMORY_CACHE_SIZE) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey !== undefined) memoryCache.delete(oldestKey);
+  }
+  memoryCache.set(cleanMobile, entry);
+}
 
 /**
  * Calculate Expiry: Today's midnight to Next 2nd Midnight (00:00:00)
@@ -32,8 +53,11 @@ function loadJsonCache() {
       const data = JSON.parse(raw);
       const now = Date.now();
       for (const [mobile, item] of Object.entries(data)) {
-        if (item && item.expires_at && new Date(item.expires_at).getTime() > now) {
-          memoryCache.set(mobile, item);
+        if (item && item.expires_at) {
+          const expMs = new Date(item.expires_at).getTime();
+          if (expMs > now && item.operator && item.operator !== 'Unknown' && item.circle && item.circle !== 'Unknown') {
+            setMemoryRecord(mobile, { ...item, expiresAtMs: expMs, source: item.source || 'ezytm' });
+          }
         }
       }
     }
@@ -43,23 +67,48 @@ function loadJsonCache() {
 }
 
 /**
- * Save memory cache to local JSON file
+ * Flush memory cache to local JSON file asynchronously (non-blocking)
  */
-function saveJsonCache() {
+async function flushJsonCacheAsync() {
+  if (jsonWriteInProgress) {
+    jsonWritePending = true;
+    return;
+  }
+  jsonWriteInProgress = true;
   try {
     const dir = path.dirname(CACHE_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    await fs.promises.mkdir(dir, { recursive: true });
     const now = Date.now();
     const cleanObj = {};
     for (const [mobile, item] of memoryCache.entries()) {
-      if (item && item.expires_at && new Date(item.expires_at).getTime() > now) {
+      const expMs = item?.expiresAtMs || (item?.expires_at ? new Date(item.expires_at).getTime() : 0);
+      if (expMs > now) {
         cleanObj[mobile] = item;
       }
     }
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(cleanObj, null, 2), 'utf-8');
+    await fs.promises.writeFile(CACHE_FILE, JSON.stringify(cleanObj), 'utf-8');
   } catch (err) {
     logger.warn('Failed to write operator_cache.json', { error: err.message });
+  } finally {
+    jsonWriteInProgress = false;
+    if (jsonWritePending) {
+      jsonWritePending = false;
+      scheduleJsonSave();
+    }
   }
+}
+
+function scheduleJsonSave() {
+  if (jsonSaveTimer) return;
+  jsonSaveTimer = setTimeout(() => {
+    jsonSaveTimer = null;
+    flushJsonCacheAsync().catch(() => {});
+  }, 250);
+  if (jsonSaveTimer.unref) jsonSaveTimer.unref();
+}
+
+function saveJsonCache() {
+  scheduleJsonSave();
 }
 
 /**
@@ -93,12 +142,13 @@ async function initOperatorCache() {
 
       if (res && res.rows) {
         for (const row of res.rows) {
-          memoryCache.set(row.mobile, {
+          setMemoryRecord(row.mobile, {
             mobile: row.mobile,
             operator: row.operator,
             circle: row.circle,
             opcode: row.opcode,
             circleCode: row.circle_code,
+            source: 'ezytm',
             cached_at: row.cached_at,
             expires_at: row.expires_at,
             cached: true
@@ -123,17 +173,18 @@ async function getOperator(mobile) {
   const now = Date.now();
 
   // 1. Fast In-Memory Check (<0.001 ms)
-  if (memoryCache.has(clean)) {
-    const item = memoryCache.get(clean);
-    if (item && item.expires_at && new Date(item.expires_at).getTime() > now) {
+  const item = memoryCache.get(clean);
+  if (item !== undefined) {
+    const expMs = item.expiresAtMs || (item.expires_at ? new Date(item.expires_at).getTime() : 0);
+    if (expMs > now) {
       return {
         ...item,
+        source: item.source || 'ezytm',
         cached: true,
         isCacheHit: true
       };
-    } else {
-      memoryCache.delete(clean);
     }
+    memoryCache.delete(clean);
   }
 
   // 2. Database Check
@@ -145,18 +196,21 @@ async function getOperator(mobile) {
       );
       if (res && res.rows && res.rows.length > 0) {
         const row = res.rows[0];
+        const expMs = new Date(row.expires_at).getTime();
         const record = {
           mobile: row.mobile,
           operator: row.operator,
           circle: row.circle,
           opcode: row.opcode,
           circleCode: row.circle_code,
+          source: 'ezytm',
           cached_at: row.cached_at,
           expires_at: row.expires_at,
+          expiresAtMs: expMs,
           cached: true,
           isCacheHit: true
         };
-        memoryCache.set(clean, record);
+        setMemoryRecord(clean, record);
         return record;
       }
     }
@@ -174,31 +228,35 @@ async function setOperator(mobile, data) {
   const clean = String(mobile).trim().replace(/\D/g, '').slice(-10);
   if (!clean || clean.length !== 10) return;
 
-  const operator = data.operator || 'Unknown';
-  const circle = data.circle || 'Unknown';
-  const opcode = String(data.opcode || data.opCode || '');
-  const circleCode = String(data.circleCode || data.circle_code || '');
+  const operator = String(data.operator || '').trim();
+  const circle = String(data.circle || '').trim();
+  const opcode = String(data.opcode || data.opCode || '').trim();
+  const circleCode = String(data.circleCode || data.circle_code || '').trim();
 
-  if (operator === 'Unknown' || !operator) return;
+  if (!operator || operator === 'Unknown' || operator.toLowerCase() === 'null' || !circle || circle === 'Unknown' || circle.toLowerCase() === 'null') {
+    return null;
+  }
 
   const expires_at = getNext2MidnightExpiry();
+  const expiresAtMs = new Date(expires_at).getTime();
   const record = {
     mobile: clean,
     operator,
     circle,
     opcode,
     circleCode,
-    source: data.source || 'seriesEngine',
+    source: data.source || 'ezytm',
     cached_at: new Date().toISOString(),
     expires_at,
+    expiresAtMs,
     cached: true
   };
 
-  // 1. Update In-Memory Cache
-  memoryCache.set(clean, record);
+  // 1. Update In-Memory Cache immediately
+  setMemoryRecord(clean, record);
 
-  // 2. Dual-Persist to Local JSON file
-  saveJsonCache();
+  // 2. Debounced Async Local JSON Persist (non-blocking)
+  scheduleJsonSave();
 
   // 3. Dual-Persist to PostgreSQL Database
   try {

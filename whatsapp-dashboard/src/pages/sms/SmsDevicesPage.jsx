@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../../context/AuthContext'
+import { getToken } from '../../services/api'
+
+function formatSimRoutingLabel(sim1, sim2) {
+  if (sim1 && sim2) return { text: 'SIM 1 + SIM 2', tone: 'success' }
+  if (sim1 && !sim2) return { text: 'Only SIM 1', tone: 'info' }
+  if (!sim1 && sim2) return { text: 'Only SIM 2', tone: 'info' }
+  return { text: 'OFF (Disabled)', tone: 'failed' }
+}
 
 export default function SmsDevicesPage() {
   const { notify } = useAuth()
@@ -8,6 +16,7 @@ export default function SmsDevicesPage() {
   const [qrError, setQrError] = useState('')
   const [serverUrl, setServerUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [newDeviceLabel, setNewDeviceLabel] = useState('')
   const [devices, setDevices] = useState([])
   const [loading, setLoading] = useState(true)
   const [selectedDevice, setSelectedDevice] = useState(null)
@@ -15,15 +24,25 @@ export default function SmsDevicesPage() {
   const [customWebhookUrl, setCustomWebhookUrl] = useState('')
   const [customWhitelist, setCustomWhitelist] = useState('')
 
-  const loadQr = async () => {
+  const authHeaders = () => {
+    const token = getToken()
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  }
+
+  const loadQr = async (isNewDevice = false) => {
     try {
       setQrLoading(true)
       setQrError('')
-      const res = await fetch('/api/sms/qr').then(r => r.json())
+      const qs = new URLSearchParams()
+      if (isNewDevice) qs.set('newDevice', '1')
+      if (newDeviceLabel.trim()) qs.set('deviceLabel', newDeviceLabel.trim())
+      const url = '/api/sms/qr' + (qs.toString() ? `?${qs.toString()}` : '')
+      const res = await fetch(url, { headers: authHeaders() }).then(r => r.json())
       if (res && res.success) {
         setQrCode(res.qrCode)
         setServerUrl(res.serverUrl)
         setApiKey(res.apiKey)
+        if (isNewDevice) notify('Naya Device Pairing QR Code generate ho gaya!')
       } else {
         setQrError(res?.message || 'QR कोड लोड करने में त्रुटि आई।')
       }
@@ -38,7 +57,7 @@ export default function SmsDevicesPage() {
   const loadDevices = async () => {
     try {
       setLoading(true)
-      const res = await fetch('/api/sms/devices').then(r => r.json())
+      const res = await fetch('/api/sms/devices', { headers: authHeaders() }).then(r => r.json())
       if (res.success) {
         setDevices(res.devices || [])
       }
@@ -46,6 +65,24 @@ export default function SmsDevicesPage() {
       notify('Devices fetch error: ' + err.message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  const removeDevice = async (dev) => {
+    if (!window.confirm(`Kya aap "${dev.device_name || dev.device_id}" ko remove karna chahte hain?`)) return
+    try {
+      const res = await fetch(`/api/sms/devices/${encodeURIComponent(dev.device_id)}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      }).then(r => r.json())
+      if (res.success) {
+        notify('Device removed!')
+        loadDevices()
+      } else {
+        notify('Remove failed: ' + (res.message || 'Unknown error'))
+      }
+    } catch (err) {
+      notify('Remove error: ' + err.message)
     }
   }
 
@@ -101,8 +138,8 @@ export default function SmsDevicesPage() {
           <button type="button" className="btn" onClick={loadDevices}>
             ↻ Refresh Devices
           </button>
-          <button type="button" className="btn primary" onClick={loadQr}>
-            ⟳ Regenerate QR
+          <button type="button" className="btn primary" onClick={() => loadQr(true)}>
+            + Add New Device (New QR)
           </button>
         </div>
       </div>
@@ -118,6 +155,21 @@ export default function SmsDevicesPage() {
             <span className="badge success">Active Gateway</span>
           </div>
           <div className="card-body" style={{ textAlign: 'center', padding: '24px 18px' }}>
+            <div className="field" style={{ textAlign: 'left', marginBottom: 14 }}>
+              <label style={{ fontSize: 11 }}>Optional Device Name (e.g. Office Phone 2)</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Optional label for new mobile..."
+                  value={newDeviceLabel}
+                  onChange={e => setNewDeviceLabel(e.target.value)}
+                />
+                <button type="button" className="btn primary" onClick={() => loadQr(true)} style={{ whiteSpace: 'nowrap' }}>
+                  + New QR
+                </button>
+              </div>
+            </div>
             {qrCode ? (
               <div style={{ display: 'inline-block', padding: 12, background: '#fff', borderRadius: 16, border: '2px solid rgba(2,132,199,0.2)', boxShadow: '0 8px 24px rgba(2,132,199,0.12)' }}>
                 <img src={qrCode} alt="SMS Pairing QR" style={{ width: 220, height: 220, display: 'block' }} />
@@ -188,48 +240,82 @@ export default function SmsDevicesPage() {
                   <thead>
                     <tr>
                       <th>Device</th>
-                      <th>Battery</th>
-                      <th>Signal</th>
-                      <th>SIM Info</th>
+                      <th>SIM Cards</th>
+                      <th>Incoming Setting</th>
+                      <th>Outgoing Setting</th>
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {devices.map(dev => (
-                      <tr key={dev.device_id}>
-                        <td>
-                          <div style={{ fontWeight: 700, color: '#0284c7' }}>{dev.device_name || 'Android Phone'}</div>
-                          <div style={{ fontSize: 10, color: '#64748b' }}>{dev.device_id}</div>
-                        </td>
-                        <td>
-                          <span style={{ fontWeight: 600 }}>{dev.battery_level !== undefined ? `${dev.battery_level}%` : '100%'}</span>
-                        </td>
-                        <td>
-                          <span style={{ fontSize: 11 }}>{dev.signal_strength !== undefined ? `${dev.signal_strength} dBm` : 'Good'}</span>
-                        </td>
-                        <td>
-                          <span className="badge" style={{ background: 'rgba(2,132,199,0.08)', color: '#0284c7' }}>
-                            {dev.sim_count ? `${dev.sim_count} SIM` : 'Dual SIM'}
-                          </span>
-                        </td>
-                        <td>
-                          <span className={`badge ${dev.is_online ? 'success' : 'failed'}`}>
-                            {dev.is_online ? 'Online' : 'Offline'}
-                          </span>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn"
-                            style={{ padding: '4px 8px', fontSize: 10 }}
-                            onClick={() => openConfigModal(dev)}
-                          >
-                            Config ⚙
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {devices.map(dev => {
+                      const simSet = dev.simSettings || {}
+                      const inLabel = simSet.autoForwardEnabled === false
+                        ? { text: 'Forward OFF', tone: 'failed' }
+                        : formatSimRoutingLabel(simSet.incomingSim1 !== false, simSet.incomingSim2 !== false)
+                      const outLabel = formatSimRoutingLabel(simSet.outgoingSim1 !== false, simSet.outgoingSim2 !== false)
+                      const simList = Array.isArray(dev.simCards) ? dev.simCards : []
+
+                      return (
+                        <tr key={dev.device_id}>
+                          <td>
+                            <div style={{ fontWeight: 700, color: '#0284c7' }}>{dev.device_name || 'Android Phone'}</div>
+                            <div style={{ fontSize: 10, color: '#64748b' }}>{dev.device_id}</div>
+                            <div style={{ fontSize: 10, color: '#64748b', marginTop: 2 }}>
+                              🔋 {dev.battery_level !== undefined ? `${dev.battery_level}%` : '100%'}
+                              {simSet.senderFilterMode === 'custom' && simSet.senderWhitelist ? ` · Filter: ${simSet.senderWhitelist}` : ''}
+                            </div>
+                          </td>
+                          <td>
+                            {simList.length > 0 ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                                {simList.map((s, idx) => (
+                                  <span key={idx} className="badge" style={{ background: 'rgba(2,132,199,0.08)', color: '#0284c7', fontSize: 10 }}>
+                                    SIM {(s.slotIndex ?? idx) + 1}: {s.carrierName || s.displayName || 'Active'}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="badge" style={{ background: 'rgba(2,132,199,0.08)', color: '#0284c7' }}>
+                                {dev.sim_count ? `${dev.sim_count} SIM` : 'Dual SIM'}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <span className={`badge ${inLabel.tone}`}>{inLabel.text}</span>
+                          </td>
+                          <td>
+                            <span className={`badge ${outLabel.tone}`}>{outLabel.text}</span>
+                          </td>
+                          <td>
+                            <span className={`badge ${dev.is_online ? 'success' : 'failed'}`}>
+                              {dev.is_online ? 'Online' : 'Offline'}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '4px 8px', fontSize: 10 }}
+                                onClick={() => openConfigModal(dev)}
+                              >
+                                Config ⚙
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '4px 8px', fontSize: 10, color: '#dc2626', borderColor: '#fecaca' }}
+                                onClick={() => removeDevice(dev)}
+                                title="Remove device"
+                              >
+                                🗑
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
