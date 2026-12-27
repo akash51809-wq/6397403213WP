@@ -10,16 +10,27 @@ try {
   console.warn('[ttsHelper] ffmpeg-static not found:', e.message);
 }
 
+const ENGLISH_DIGIT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
 /**
  * Format numeric sequences for TTS:
- * - 'digits': Converts multi-digit numbers (e.g. OTP 954587) into "9, 5, 4, 5, 8, 7" so TTS reads 1-by-1.
+ * - 'digits': Converts multi-digit numbers (e.g. OTP 954587) into 1-by-1 spoken digits.
+ *   For English/Latin text (no Indic script), uses English digit words ("five, two, nine...")
+ *   so even Hindi ('hi') TTS speaks all digits consistently in English instead of mixing languages.
  * - 'full': Keeps numbers intact (e.g. 954587 -> full Rupees/number format).
  */
-function formatTtsNumbers(text, numberMode = 'full') {
+function formatTtsNumbers(text, numberMode = 'full', lang = 'hi') {
   const raw = String(text || '').trim();
   if (!raw) return '';
   if (String(numberMode).toLowerCase() === 'digits') {
-    return raw.replace(/\d{2,}/g, (match) => match.split('').join(', '));
+    const hasIndicScript = /[\u0900-\u0D7F]/.test(raw);
+    const useEnglishWords = !hasIndicScript || String(lang || '').toLowerCase().startsWith('en');
+    return raw.replace(/\d{2,}/g, (match) => {
+      if (useEnglishWords) {
+        return match.split('').map(d => ENGLISH_DIGIT_WORDS[Number(d)] || d).join(', ');
+      }
+      return match.split('').join(', ');
+    });
   }
   return raw;
 }
@@ -171,8 +182,8 @@ async function convertAudioToWhatsAppVoice(inputBuffer, outputFilePath = null) {
  * @returns {Promise<{ buffer: Buffer, filePath?: string }>}
  */
 async function generateTTS(text, lang = 'hi', outputFilePath = null, numberMode = 'full') {
-  const cleanText = formatTtsNumbers(text, numberMode);
   const targetLang = String(lang || 'hi').trim().toLowerCase();
+  const cleanText = formatTtsNumbers(text, numberMode, targetLang);
 
   if (!cleanText) {
     throw new Error('Voice conversion ke liye text anivarya hai.');
