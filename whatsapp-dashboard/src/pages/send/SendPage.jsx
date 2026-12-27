@@ -78,6 +78,7 @@ export function SendPage() {
 
   // Voice Note (Google Text-to-Speech / gTTS) States
   const [voiceLang, setVoiceLang] = useState('hi')
+  const [numberMode, setNumberMode] = useState('digits') // 'digits' = 1-by-1 (OTP), 'full' = Rupees/Full number
   const [convertingVoice, setConvertingVoice] = useState(false)
   const [previewAudio, setPreviewAudio] = useState(null)
   const [showVoiceOptions, setShowVoiceOptions] = useState(false)
@@ -344,17 +345,41 @@ export function SendPage() {
         method: 'POST',
         body: JSON.stringify({
           text: msgText.trim(),
-          lang: voiceLang || 'hi'
+          lang: voiceLang || 'hi',
+          numberMode
         })
       })
-      if (res.success && res.audioUrl) {
-        setPreviewAudio({ url: res.audioUrl, fileName: res.fileName })
-        if (notify) notify('✓ Converted to MP3 voice note! Listen below.')
+      if (res.success && (res.data || res.audioUrl)) {
+        let playUrl = res.data || res.audioUrl
+        let isBlob = false
+
+        // Prefer base64 -> Blob URL so <audio> never hits 401 on authenticated /media/ routes
+        if (res.data && typeof res.data === 'string' && res.data.startsWith('data:')) {
+          const base64Part = res.data.split(',')[1]
+          const binStr = atob(base64Part)
+          const bytes = new Uint8Array(binStr.length)
+          for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i)
+          const blob = new Blob([bytes], { type: 'audio/mpeg' })
+          playUrl = URL.createObjectURL(blob)
+          isBlob = true
+        }
+
+        setPreviewAudio(prev => {
+          if (prev?.isBlob && prev?.url) {
+            try { URL.revokeObjectURL(prev.url) } catch (e) {}
+          }
+          return { url: playUrl, fileName: res.fileName, isBlob }
+        })
+        if (notify) notify('✓ Converted to MP3 voice note! Playing preview...')
         setTimeout(() => {
           if (audioPlayerRef.current) {
-            audioPlayerRef.current.play().catch(() => {})
+            audioPlayerRef.current.load()
+            audioPlayerRef.current.play().catch((playErr) => {
+              if (notify) notify('Audio ready! Please click ▶ Play on the player below.')
+              console.warn('Autoplay notice:', playErr?.message)
+            })
           }
-        }, 150)
+        }, 120)
       } else {
         if (notify) notify('Voice conversion failed: ' + (res.message || 'Unknown error'))
       }
@@ -451,6 +476,7 @@ export function SendPage() {
             text: msgText.trim(),
             sendAsVoice: asVoice,
             voiceLang: voiceLang || 'hi',
+            numberMode,
             attachment: (!asVoice && attachment) ? { name: attachment.name, type: attachment.type, data: attachment.data } : null,
             session: selectedSession
           })
@@ -741,12 +767,47 @@ export function SendPage() {
                       className="select compact-select" 
                       value={voiceLang} 
                       onChange={e => setVoiceLang(e.target.value)}
-                      style={{ maxWidth: 220, height: 34, fontSize: 11, fontWeight: 700 }}
+                      style={{ maxWidth: 190, height: 34, fontSize: 11, fontWeight: 700 }}
                     >
                       {VOICE_LANGUAGES.map(v => (
                         <option key={v.code} value={v.code}>{v.label}</option>
                       ))}
                     </select>
+
+                    <label style={{ fontSize: 10, fontWeight: 900, color: '#6b2fc0', letterSpacing: 0.5 }}>NUMBERS:</label>
+                    <div style={{ display: 'inline-flex', borderRadius: 10, overflow: 'hidden', border: '1px solid rgba(107,47,192,0.28)', background: '#fff' }}>
+                      <button
+                        type="button"
+                        onClick={() => setNumberMode('digits')}
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          border: 'none',
+                          cursor: 'pointer',
+                          background: numberMode === 'digits' ? '#6b2fc0' : 'transparent',
+                          color: numberMode === 'digits' ? '#fff' : '#4c1d95'
+                        }}
+                      >
+                        🔢 1-by-1 Digit (OTP)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNumberMode('full')}
+                        style={{
+                          padding: '6px 12px',
+                          fontSize: 11,
+                          fontWeight: 800,
+                          border: 'none',
+                          borderLeft: '1px solid rgba(107,47,192,0.2)',
+                          cursor: 'pointer',
+                          background: numberMode === 'full' ? '#6b2fc0' : 'transparent',
+                          color: numberMode === 'full' ? '#fff' : '#4c1d95'
+                        }}
+                      >
+                        ₹ Full / Rupees
+                      </button>
+                    </div>
 
                     <button 
                       type="button" 
@@ -761,7 +822,7 @@ export function SendPage() {
 
                   {previewAudio && (
                     <div style={{ marginTop: 10 }}>
-                      <audio ref={audioPlayerRef} src={previewAudio.url} controls style={{ width: '100%', height: 32 }} />
+                      <audio ref={audioPlayerRef} key={previewAudio.url} src={previewAudio.url} controls autoPlay style={{ width: '100%', height: 34 }} />
                     </div>
                   )}
                 </div>

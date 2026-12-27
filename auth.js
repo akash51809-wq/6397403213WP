@@ -3030,7 +3030,7 @@ router.get('/api/user/whatsapp/sessions', authRequired, async (req, res) => {
 // Send message from selected WhatsApp (single or sequential)
 router.post('/api/user/send', sendLimiter, authRequired, async (req, res) => {
   try {
-    const { to, text, attachment, session, sendAsVoice, voiceLang } = req.body || {};
+    const { to, text, attachment, session, sendAsVoice, voiceLang, numberMode } = req.body || {};
     if (!to) return res.status(400).json({ success: false, message: 'Recipient number (to) is required.' });
     if (!text && !attachment) return res.status(400).json({ success: false, message: 'Message text or attachment is required.' });
 
@@ -3155,7 +3155,7 @@ router.post('/api/user/send', sendLimiter, authRequired, async (req, res) => {
         const savedName = `tts_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.ogg`;
         const filePath = path.join(MEDIA_DIR, savedName);
 
-        const { buffer, mimetype } = await generateWhatsAppVoiceNote(String(text).trim(), targetLang, filePath);
+        const { buffer, mimetype } = await generateWhatsAppVoiceNote(String(text).trim(), targetLang, filePath, numberMode || 'full');
 
         // Universal WhatsApp Voice Note: OGG Opus, Mono, 48kHz works 100% on Mobile (Android & iOS) and Desktop
         messageContent = { audio: buffer, mimetype: mimetype || 'audio/ogg; codecs=opus', ptt: true };
@@ -4547,7 +4547,7 @@ router.delete('/api/user/settings/auto-image', authRequired, async (req, res) =>
 // 16. User: Convert Text to Speech (Google TTS MP3 Preview)
 router.post('/api/user/tts-convert', authRequired, async (req, res) => {
   try {
-    const { text, lang = 'hi' } = req.body || {};
+    const { text, lang = 'hi', numberMode = 'full' } = req.body || {};
     if (!text || !String(text).trim()) {
       return res.status(400).json({ success: false, message: 'Voice conversion के लिए टेक्स्ट अनिवार्य है।' });
     }
@@ -4558,7 +4558,7 @@ router.post('/api/user/tts-convert', authRequired, async (req, res) => {
     const fileName = `tts_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.mp3`;
     const filePath = path.join(MEDIA_DIR, fileName);
 
-    const { buffer } = await generateTTS(cleanText, targetLang, filePath);
+    const { buffer } = await generateTTS(cleanText, targetLang, filePath, numberMode);
     await mediaStorage.saveMedia(fileName, buffer, {
       mimetype: 'audio/mpeg',
       ownerUserId: req.user?.userId,

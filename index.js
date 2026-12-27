@@ -4733,7 +4733,8 @@ async function handleSendText(req, res) {
             try {
                 const savedName = `tts_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.ogg`;
                 const filePath = path.join(MEDIA_DIR, savedName);
-                const { buffer, mimetype } = await generateWhatsAppVoiceNote(messageText, voiceLang || 'hi', filePath);
+                const numberMode = String(req.query.numberMode || req.body?.numberMode || 'full').trim().toLowerCase();
+                const { buffer, mimetype } = await generateWhatsAppVoiceNote(messageText, voiceLang || 'hi', filePath, numberMode);
                 await mediaStorage.saveMedia(savedName, buffer, { 
                     mimetype: mimetype || 'audio/ogg; codecs=opus', 
                     ownerUserId: user?.userId 

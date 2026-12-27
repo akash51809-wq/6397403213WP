@@ -11,6 +11,20 @@ try {
 }
 
 /**
+ * Format numeric sequences for TTS:
+ * - 'digits': Converts multi-digit numbers (e.g. OTP 954587) into "9, 5, 4, 5, 8, 7" so TTS reads 1-by-1.
+ * - 'full': Keeps numbers intact (e.g. 954587 -> full Rupees/number format).
+ */
+function formatTtsNumbers(text, numberMode = 'full') {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+  if (String(numberMode).toLowerCase() === 'digits') {
+    return raw.replace(/\d{2,}/g, (match) => match.split('').join(', '));
+  }
+  return raw;
+}
+
+/**
  * Split text into chunks suitable for Google TTS API (max ~180 characters per request)
  */
 function chunkText(text, maxLen = 180) {
@@ -153,10 +167,11 @@ async function convertAudioToWhatsAppVoice(inputBuffer, outputFilePath = null) {
  * @param {string} text 
  * @param {string} lang e.g. 'hi', 'en', 'gu', 'bn', 'ur', 'mr', 'ta', 'te'
  * @param {string} [outputFilePath]
+ * @param {string} [numberMode] 'digits' (1-by-1) or 'full' (rupees/full number)
  * @returns {Promise<{ buffer: Buffer, filePath?: string }>}
  */
-async function generateTTS(text, lang = 'hi', outputFilePath = null) {
-  const cleanText = String(text || '').trim();
+async function generateTTS(text, lang = 'hi', outputFilePath = null, numberMode = 'full') {
+  const cleanText = formatTtsNumbers(text, numberMode);
   const targetLang = String(lang || 'hi').trim().toLowerCase();
 
   if (!cleanText) {
@@ -214,10 +229,11 @@ async function generateTTS(text, lang = 'hi', outputFilePath = null) {
  * @param {string} text
  * @param {string} [lang]
  * @param {string} [oggFilePath]
+ * @param {string} [numberMode]
  * @returns {Promise<{ buffer: Buffer, mimetype: string, mp3Buffer: Buffer, filePath?: string }>}
  */
-async function generateWhatsAppVoiceNote(text, lang = 'hi', oggFilePath = null) {
-  const { buffer: mp3Buffer } = await generateTTS(text, lang);
+async function generateWhatsAppVoiceNote(text, lang = 'hi', oggFilePath = null, numberMode = 'full') {
+  const { buffer: mp3Buffer } = await generateTTS(text, lang, null, numberMode);
   const { buffer: oggBuffer, mimetype, filePath } = await convertAudioToWhatsAppVoice(mp3Buffer, oggFilePath);
 
   return {
@@ -232,5 +248,6 @@ module.exports = {
   generateTTS,
   convertAudioToWhatsAppVoice,
   generateWhatsAppVoiceNote,
+  formatTtsNumbers,
   chunkText
 };
