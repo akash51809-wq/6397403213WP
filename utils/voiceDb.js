@@ -11,6 +11,7 @@ if (!fs.existsSync(dbDir)) {
 const dbPath = path.join(dbDir, 'voice_gateway.db');
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA busy_timeout = 5000;');
 
 function initSchema() {
   db.exec(`

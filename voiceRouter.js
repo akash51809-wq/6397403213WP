@@ -78,7 +78,58 @@ async function dispatchSingleCall({ ownerUserId, isAdmin, phoneNumber, deviceId 
 
   const target = getEligibleCallSocket(ownerUserId, isAdmin, deviceId, simSlot);
   if (!target.ws) {
+    // Check if user has a permanently registered device in DB (just temporarily reconnecting)
+    const registeredDevices = smsDb.getAllDevices(isAdmin ? null : ownerUserId);
+    const eligibleStored = registeredDevices.find(d => {
+      if (deviceId && d.device_id !== deviceId) return false;
+      const s = d.simSettings || {};
+      return s.callingEnabled !== false && Number(s.callSimPreference) !== -2;
+    });
+
     const callId = `call_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    if (eligibleStored) {
+      let finalAudioUrl = audioUrl || '';
+      if (voiceSource === 'tts' && voiceText && !finalAudioUrl) {
+        try {
+          const fileName = `vcall_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.mp3`;
+          const filePath = path.join(MEDIA_DIR, fileName);
+          const { buffer } = await generateTTS(voiceText, voiceLang || 'hi', filePath, numberMode || 'digits');
+          await mediaStorage.saveMedia(fileName, buffer, {
+            mimetype: 'audio/mpeg',
+            ownerUserId,
+            metadata: { type: 'voice_call_tts' }
+          });
+          finalAudioUrl = `/media/${fileName}`;
+        } catch (e) {}
+      }
+
+      voiceDb.createCallRecord({
+        callId,
+        ownerUserId,
+        deviceId: eligibleStored.device_id,
+        campaignId,
+        phoneNumber: cleanPhone,
+        simSlot: Number(simSlot || 0),
+        status: 'QUEUED',
+        maxRetries: settings.retry_limit,
+        voiceSource,
+        voiceText,
+        voiceLang,
+        numberMode,
+        audioUrl: finalAudioUrl,
+        errorMessage: 'Waiting for device reconnect...'
+      });
+      return {
+        ok: true,
+        callId,
+        deviceId: eligibleStored.device_id,
+        simSlot: Number(simSlot || 0),
+        audioUrl: finalAudioUrl,
+        status: 'QUEUED',
+        queuedForReconnect: true
+      };
+    }
+
     voiceDb.createCallRecord({
       callId,
       ownerUserId,
@@ -429,8 +480,18 @@ router.post('/api/voice/campaigns/:id/action', authRequired, (req, res) => {
     if (action === 'start') {
       const check = getEligibleCallSocket(camp.owner_user_id, isAdmin, camp.device_id, camp.sim_slot);
       if (!check.ws) {
-        voiceDb.updateCampaignState(camp.id, { status: 'PAUSED', lastError: check.reason });
-        return res.status(400).json({ success: false, message: check.reason });
+        const stored = smsDb.getAllDevices(isAdmin ? null : camp.owner_user_id);
+        const hasRegistered = stored.some(d => (!camp.device_id || d.device_id === camp.device_id) && d.simSettings?.callingEnabled !== false);
+        if (!hasRegistered) {
+          voiceDb.updateCampaignState(camp.id, { status: 'PAUSED', lastError: check.reason });
+          return res.status(400).json({ success: false, message: check.reason });
+        }
+        const updated = voiceDb.updateCampaignState(camp.id, {
+          status: 'RUNNING',
+          lastError: 'Device reconnecting — calls queued & will auto-dial as soon as phone connects.'
+        });
+        scheduleCampaignStep(camp.id, isAdmin);
+        return res.json({ success: true, campaign: updated });
       }
       const updated = voiceDb.updateCampaignState(camp.id, { status: 'RUNNING', lastError: '' });
       scheduleCampaignStep(camp.id, isAdmin);
@@ -644,5 +705,51 @@ router.post('/api/calls/status', (req, res) => {
     res.status(500).json({ success: false, message: err.message });
   }
 });
+
+function flushPendingCallsForDevice(deviceId, ws) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return 0;
+  try {
+    const dev = smsDb.getDevice(deviceId);
+    const s = dev?.simSettings || {};
+    if (s.callingEnabled === false || Number(s.callSimPreference) === -2) return 0;
+
+    const ownerFilter = ws.ownerUserId === 'ADMIN' ? '' : 'AND owner_user_id = ?';
+    const params = ws.ownerUserId === 'ADMIN' ? [] : [ws.ownerUserId];
+    const pending = voiceDb.db.prepare(`
+      SELECT * FROM voice_calls
+      WHERE status = 'QUEUED' ${ownerFilter}
+      ORDER BY created_at ASC LIMIT 20
+    `).all(...params);
+
+    let flushed = 0;
+    for (const c of pending) {
+      if (c.device_id && c.device_id !== deviceId) continue;
+      const settings = voiceDb.getVoiceSettings(c.owner_user_id);
+      const hwSlot = Number(c.sim_slot) === 1 ? 0 : (Number(c.sim_slot) === 2 ? 1 : -1);
+      ws.send(JSON.stringify({
+        event: 'make_call',
+        data: {
+          callId: c.call_id,
+          phoneNumber: c.phone_number,
+          simSlot: hwSlot,
+          maxRetries: settings.retry_limit,
+          timeoutSec: settings.call_timeout_sec,
+          audioUrl: c.audio_url || '',
+          voiceText: c.voice_text || ''
+        }
+      }));
+      voiceDb.upsertCallStatus({ callId: c.call_id, deviceId, status: 'QUEUED', error: '' });
+      flushed++;
+    }
+    if (flushed > 0) {
+      console.log(`[Voice Gateway] Flushed ${flushed} queued call(s) to reconnected device ${deviceId}`);
+    }
+    return flushed;
+  } catch (e) {
+    return 0;
+  }
+}
+
+router.flushPendingCallsForDevice = flushPendingCallsForDevice;
 
 module.exports = router;

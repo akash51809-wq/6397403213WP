@@ -500,7 +500,9 @@ async function initTables(pool) {
     );`,
     `ALTER TABLE sms_devices ADD COLUMN IF NOT EXISTS "owner_user_id" VARCHAR(100) DEFAULT 'ADMIN';`,
     `ALTER TABLE sms_devices ADD COLUMN IF NOT EXISTS "device_token" VARCHAR(255);`,
+    `ALTER TABLE sms_devices ADD COLUMN IF NOT EXISTS "sim_settings_json" TEXT DEFAULT '{}';`,
     `CREATE INDEX IF NOT EXISTS idx_sms_devices_owner ON sms_devices("owner_user_id");`,
+    `CREATE INDEX IF NOT EXISTS idx_sms_devices_token ON sms_devices("device_token");`,
 
     // Legacy contacts safe assignment to ADMIN to prevent cross-tenant hijacking
     `UPDATE contacts SET "ownerUserId" = 'ADMIN' WHERE "ownerUserId" IS NULL;`,

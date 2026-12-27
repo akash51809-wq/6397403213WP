@@ -48,154 +48,183 @@ function initSmsWebSocket(server) {
       const rawExpectedKey = db.getSetting('api_key');
       const expectedKey = typeof rawExpectedKey === 'string' ? rawExpectedKey.trim() : '';
 
-      let authenticatedOwnerUserId = null;
-      let isAuthenticated = false;
-
-      // Fail-closed validation: both expectedKey and client apiKey must be non-empty and match for master key
-      if (expectedKey && apiKey && apiKey === expectedKey) {
-        isAuthenticated = true;
-        authenticatedOwnerUserId = 'ADMIN';
-      } else if (apiKey) {
-        // Alternatively, check if apiKey matches a registered device token or pending QR pairing token
-        const dev = db.getDeviceByToken(apiKey);
-        if (dev) {
-          isAuthenticated = true;
-          authenticatedOwnerUserId = dev.owner_user_id || 'ADMIN';
-        } else if (pendingPairingTokens.has(apiKey)) {
-          const pending = pendingPairingTokens.get(apiKey);
-          isAuthenticated = true;
-          authenticatedOwnerUserId = pending.ownerUserId || 'ADMIN';
-        }
-      }
-
-      if (!isAuthenticated) {
+      const rejectUnauthorized = () => {
         console.warn(`[SMS Gateway] Unauthorized WebSocket connection attempt rejected: device=${deviceId}, keyProvided=${apiKey ? '[REDACTED]' : 'NONE'}`);
         try {
           ws.send(JSON.stringify({ event: 'error', message: 'Unauthorized: Invalid or missing API key' }));
         } catch (e) {}
         ws.close(4401, 'Unauthorized: Invalid or missing API key');
         ws.terminate();
-        return;
+      };
+
+      const finishAuthorizedConnection = (authenticatedOwnerUserId) => {
+        ws.ownerUserId = authenticatedOwnerUserId || 'ADMIN';
+        ws.deviceId = deviceId;
+        phoneSockets.set(deviceId, ws);
+        db.setDeviceOnlineStatus(deviceId, true);
+        console.log(`[SMS Gateway] Mobile app connected and authenticated successfully! DeviceId: ${deviceId}, Owner: ${ws.ownerUserId}`);
+
+        ws.on('message', async (messageText) => {
+          try {
+            const msg = JSON.parse(messageText.toString());
+            const event = msg.event;
+            const data = msg.data || {};
+
+            // 1. Device Registration & SIM info + SIM routing settings from phone
+            if (event === 'device_register') {
+              const incomingSimSettings = data.simSettings || (
+                (data.incomingSim1 !== undefined || data.outgoingSim1 !== undefined || data.incomingSimPreference !== undefined || data.outgoingSimPreference !== undefined)
+                  ? data
+                  : undefined
+              );
+              db.upsertDevice({
+                deviceId: data.deviceId || deviceId,
+                deviceName: data.deviceName || 'Android Device',
+                batteryLevel: data.batteryLevel !== undefined ? data.batteryLevel : 100,
+                isCharging: !!data.isCharging,
+                simCards: data.simCards || [],
+                simSettings: incomingSimSettings,
+                ownerUserId: authenticatedOwnerUserId || 'ADMIN',
+                deviceToken: (apiKey !== expectedKey) ? apiKey : ''
+              });
+              console.log(`[SMS Gateway] Device registered: ${data.deviceName || deviceId} | SIMs: ${(data.simCards || []).length} | Battery: ${data.batteryLevel}% | Owner: ${authenticatedOwnerUserId}`);
+
+              // Auto-flush any offline queued SMS & Voice Calls for this device/owner
+              try {
+                for (const item of outboxMessages) {
+                  if (item.status === 'QUEUED_OFFLINE' && (ws.ownerUserId === 'ADMIN' || item.ownerUserId === ws.ownerUserId) && (item.deviceId === 'default' || item.deviceId === deviceId)) {
+                    const hwSlot = item.dispatchSim ? (item.dispatchSim - 1) : 0;
+                    ws.send(JSON.stringify({
+                      event: 'send_sms',
+                      data: { messageId: item.id, phoneNumber: item.recipient, message: item.message, simSlot: hwSlot }
+                    }));
+                    item.status = 'DISPATCHED_TO_PHONE';
+                    item.deviceId = deviceId;
+                  }
+                }
+              } catch (flushErr) {}
+              try {
+                const voiceRouter = require('./voiceRouter');
+                if (typeof voiceRouter.flushPendingCallsForDevice === 'function') {
+                  voiceRouter.flushPendingCallsForDevice(deviceId, ws);
+                }
+              } catch (vFlushErr) {}
+            }
+
+            // 1b. Live SIM routing settings update from mobile app
+            else if (event === 'device_settings_update') {
+              const updated = db.updateDeviceSimSettings(data.deviceId || deviceId, data.simSettings || data);
+              console.log(`[SMS Gateway] SIM settings synced from ${deviceId}: In(S1=${updated.incomingSim1},S2=${updated.incomingSim2}) Out(S1=${updated.outgoingSim1},S2=${updated.outgoingSim2})`);
+            }
+
+            // 2. Incoming SMS received by phone
+            else if (event === 'incoming_sms') {
+              const sender = data.sender || data.from || data.address || data.phoneNumber || data.mobile || 'Unknown';
+              const message = data.message || data.body || data.text || data.msg || '';
+              const simSlot = data.simSlot !== undefined ? data.simSlot : (data.slot !== undefined ? data.slot : 0);
+              const timestamp = data.timestamp || Date.now();
+
+              const regDev = db.getDevice(deviceId);
+              if (regDev && regDev.simSettings) {
+                const s = regDev.simSettings;
+                if (s.autoForwardEnabled === false) return;
+                if (Number(simSlot) === 0 && s.incomingSim1 === false) return;
+                if (Number(simSlot) === 1 && s.incomingSim2 === false) return;
+              }
+
+              if (db.isDuplicateSms(sender, message, 60000)) {
+                console.log(`[SMS Gateway] Duplicate SMS skipped from ${sender}`);
+                return;
+              }
+
+              const smsRecord = db.saveIncomingSms({
+                deviceId: deviceId,
+                sender,
+                message,
+                simSlot,
+                timestamp,
+                ownerUserId: authenticatedOwnerUserId || 'ADMIN'
+              });
+              console.log(`[SMS Gateway] Received incoming SMS #${smsRecord.id} from ${sender}: "${message.slice(0, 40)}"`);
+
+              processIncomingSmsWebhook(smsRecord).catch(err => {
+                console.warn('[SMS Gateway Webhook] Delivery error:', err.message);
+              });
+            }
+
+            // 3. Outgoing SMS delivery status callback from phone
+            else if (event === 'sms_status') {
+              console.log(`[SMS Gateway] SMS status update: messageId=${data.messageId}, status=${data.status}`);
+              const item = outboxMessages.find(m => String(m.id) === String(data.messageId));
+              if (item) {
+                item.status = data.status;
+                item.error = data.error || null;
+              }
+            }
+
+            // 3b. Calling Gateway live status callback from phone
+            else if (event === 'call_status') {
+              try {
+                const voiceDb = require('./utils/voiceDb');
+                voiceDb.upsertCallStatus({ ...data, ownerUserId: authenticatedOwnerUserId || 'ADMIN' });
+                console.log(`[Voice Gateway] Call status update: callId=${data.callId}, status=${data.status}, duration=${data.durationSec || 0}s`);
+              } catch (vcErr) {
+                console.warn('[Voice Gateway] call_status save notice:', vcErr.message);
+              }
+            }
+
+            // 4. Ping / Pong heartbeat
+            else if (event === 'pong') {
+              // Heartbeat ack
+            }
+          } catch (err) {
+            console.error('[SMS Gateway] Error parsing socket message:', err.message);
+          }
+        });
+
+        ws.on('close', () => {
+          console.log(`[SMS Gateway] Mobile app disconnected: ${deviceId}`);
+          phoneSockets.delete(deviceId);
+          db.setDeviceOnlineStatus(deviceId, false);
+        });
+
+        ws.on('error', (err) => {
+          console.warn(`[SMS Gateway] WebSocket error for ${deviceId}:`, err.message);
+        });
+
+        try {
+          ws.send(JSON.stringify({ event: 'ping', data: { timestamp: Date.now() } }));
+        } catch (e) {}
+      };
+
+      // Fail-closed validation: fast synchronous check first
+      if (expectedKey && apiKey && apiKey === expectedKey) {
+        return finishAuthorizedConnection('ADMIN');
+      }
+      if (apiKey) {
+        const localDev = db.getDeviceByToken(apiKey);
+        if (localDev) {
+          return finishAuthorizedConnection(localDev.owner_user_id || 'ADMIN');
+        }
+        if (pendingPairingTokens.has(apiKey)) {
+          return finishAuthorizedConnection(pendingPairingTokens.get(apiKey).ownerUserId || 'ADMIN');
+        }
+        // Only check PostgreSQL async if a PG pool is actually connected
+        try {
+          const pgMod = require('./db');
+          if (pgMod?.connection?.pool && typeof db.getDeviceByTokenAsync === 'function') {
+            return db.getDeviceByTokenAsync(apiKey).then((pgDev) => {
+              if (pgDev) {
+                finishAuthorizedConnection(pgDev.owner_user_id || 'ADMIN');
+              } else {
+                rejectUnauthorized();
+              }
+            }).catch(() => rejectUnauthorized());
+          }
+        } catch (e) {}
       }
 
-      ws.ownerUserId = authenticatedOwnerUserId || 'ADMIN';
-      ws.deviceId = deviceId;
-      phoneSockets.set(deviceId, ws);
-      db.setDeviceOnlineStatus(deviceId, true);
-      console.log(`[SMS Gateway] Mobile app connected and authenticated successfully! DeviceId: ${deviceId}, Owner: ${ws.ownerUserId}`);
-
-      ws.on('message', async (messageText) => {
-        try {
-          const msg = JSON.parse(messageText.toString());
-          const event = msg.event;
-          const data = msg.data || {};
-
-          // 1. Device Registration & SIM info + SIM routing settings from phone
-          if (event === 'device_register') {
-            const incomingSimSettings = data.simSettings || (
-              (data.incomingSim1 !== undefined || data.outgoingSim1 !== undefined || data.incomingSimPreference !== undefined || data.outgoingSimPreference !== undefined)
-                ? data
-                : undefined
-            );
-            db.upsertDevice({
-              deviceId: data.deviceId || deviceId,
-              deviceName: data.deviceName || 'Android Device',
-              batteryLevel: data.batteryLevel !== undefined ? data.batteryLevel : 100,
-              isCharging: !!data.isCharging,
-              simCards: data.simCards || [],
-              simSettings: incomingSimSettings,
-              ownerUserId: authenticatedOwnerUserId || 'ADMIN',
-              deviceToken: (apiKey !== expectedKey) ? apiKey : ''
-            });
-            console.log(`[SMS Gateway] Device registered: ${data.deviceName || deviceId} | SIMs: ${(data.simCards || []).length} | Battery: ${data.batteryLevel}% | Owner: ${authenticatedOwnerUserId}`);
-          }
-
-          // 1b. Live SIM routing settings update from mobile app
-          else if (event === 'device_settings_update') {
-            const updated = db.updateDeviceSimSettings(data.deviceId || deviceId, data.simSettings || data);
-            console.log(`[SMS Gateway] SIM settings synced from ${deviceId}: In(S1=${updated.incomingSim1},S2=${updated.incomingSim2}) Out(S1=${updated.outgoingSim1},S2=${updated.outgoingSim2})`);
-          }
-
-          // 2. Incoming SMS received by phone
-          else if (event === 'incoming_sms') {
-            const sender = data.sender || data.from || data.address || data.phoneNumber || data.mobile || 'Unknown';
-            const message = data.message || data.body || data.text || data.msg || '';
-            const simSlot = data.simSlot !== undefined ? data.simSlot : (data.slot !== undefined ? data.slot : 0);
-            const timestamp = data.timestamp || Date.now();
-
-            // Respect device's synced incoming SIM settings on server too
-            const regDev = db.getDevice(deviceId);
-            if (regDev && regDev.simSettings) {
-              const s = regDev.simSettings;
-              if (s.autoForwardEnabled === false) return;
-              if (Number(simSlot) === 0 && s.incomingSim1 === false) return;
-              if (Number(simSlot) === 1 && s.incomingSim2 === false) return;
-            }
-
-            if (db.isDuplicateSms(sender, message, 60000)) {
-              console.log(`[SMS Gateway] Duplicate SMS skipped from ${sender}`);
-              return;
-            }
-
-            const smsRecord = db.saveIncomingSms({
-              deviceId: deviceId,
-              sender,
-              message,
-              simSlot,
-              timestamp,
-              ownerUserId: authenticatedOwnerUserId || 'ADMIN'
-            });
-            console.log(`[SMS Gateway] Received incoming SMS #${smsRecord.id} from ${sender}: "${message.slice(0, 40)}"`);
-
-            processIncomingSmsWebhook(smsRecord).catch(err => {
-              console.warn('[SMS Gateway Webhook] Delivery error:', err.message);
-            });
-          }
-
-          // 3. Outgoing SMS delivery status callback from phone
-          else if (event === 'sms_status') {
-            console.log(`[SMS Gateway] SMS status update: messageId=${data.messageId}, status=${data.status}`);
-            const item = outboxMessages.find(m => String(m.id) === String(data.messageId));
-            if (item) {
-              item.status = data.status;
-              item.error = data.error || null;
-            }
-          }
-
-          // 3b. Calling Gateway live status callback from phone
-          else if (event === 'call_status') {
-            try {
-              const voiceDb = require('./utils/voiceDb');
-              voiceDb.upsertCallStatus({ ...data, ownerUserId: authenticatedOwnerUserId || 'ADMIN' });
-              console.log(`[Voice Gateway] Call status update: callId=${data.callId}, status=${data.status}, duration=${data.durationSec || 0}s`);
-            } catch (vcErr) {
-              console.warn('[Voice Gateway] call_status save notice:', vcErr.message);
-            }
-          }
-
-          // 4. Ping / Pong heartbeat
-          else if (event === 'pong') {
-            // Heartbeat ack
-          }
-        } catch (err) {
-          console.error('[SMS Gateway] Error parsing socket message:', err.message);
-        }
-      });
-
-      ws.on('close', () => {
-        console.log(`[SMS Gateway] Mobile app disconnected: ${deviceId}`);
-        phoneSockets.delete(deviceId);
-        db.setDeviceOnlineStatus(deviceId, false);
-      });
-
-      ws.on('error', (err) => {
-        console.warn(`[SMS Gateway] WebSocket error for ${deviceId}:`, err.message);
-      });
-
-      // Send initial ping to check socket
-      try {
-        ws.send(JSON.stringify({ event: 'ping', data: { timestamp: Date.now() } }));
-      } catch (e) {}
+      return rejectUnauthorized();
 
     } catch (connErr) {
       console.error('[SMS Gateway] Connection error:', connErr.message);
@@ -366,7 +395,7 @@ router.post('/api/sms/devices/register', async (req, res) => {
       authorized = true;
       ownerUserId = 'ADMIN';
     } else if (apiKey) {
-      const dev = db.getDeviceByToken(apiKey);
+      const dev = await db.getDeviceByTokenAsync(apiKey);
       if (dev) {
         authorized = true;
         ownerUserId = dev.owner_user_id || 'ADMIN';

@@ -11,8 +11,9 @@ if (!fs.existsSync(dbDir)) {
 const dbPath = path.join(dbDir, 'sms_gateway.db');
 const db = new DatabaseSync(dbPath);
 
-// Enable WAL mode for better concurrency and performance
+// Enable WAL mode and busy_timeout for better concurrency
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA busy_timeout = 5000;');
 
 // Initialize Tables
 function initSchema() {
@@ -139,17 +140,39 @@ async function syncFromPostgres() {
     const pgMod = getPg();
     if (!pgMod?.connection?.pool) return;
 
-    // Sync devices
-    const devRes = await pgMod.query('SELECT * FROM sms_devices ORDER BY last_seen_at DESC LIMIT 50');
+    // Sync devices (permanently restore owner, token, SIM cards & SIM routing settings)
+    const devRes = await pgMod.query('SELECT * FROM sms_devices ORDER BY last_seen_at DESC LIMIT 100');
     if (devRes?.rows?.length > 0) {
       const stmt = db.prepare(`
-        INSERT OR IGNORE INTO devices (
-          device_id, device_name, battery_level, is_charging, sim_cards_json, is_online, last_seen_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO devices (
+          device_id, device_name, battery_level, is_charging, sim_cards_json, sim_settings_json,
+          is_online, last_seen_at, created_at, owner_user_id, device_token
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+        ON CONFLICT(device_id) DO UPDATE SET
+          device_name = excluded.device_name,
+          battery_level = excluded.battery_level,
+          is_charging = excluded.is_charging,
+          sim_cards_json = excluded.sim_cards_json,
+          sim_settings_json = CASE WHEN excluded.sim_settings_json != '{}' THEN excluded.sim_settings_json ELSE devices.sim_settings_json END,
+          last_seen_at = excluded.last_seen_at,
+          owner_user_id = CASE WHEN excluded.owner_user_id IS NOT NULL AND excluded.owner_user_id != '' THEN excluded.owner_user_id ELSE devices.owner_user_id END,
+          device_token = CASE WHEN excluded.device_token IS NOT NULL AND excluded.device_token != '' THEN excluded.device_token ELSE devices.device_token END
       `);
       for (const d of devRes.rows) {
-        stmt.run(d.device_id, d.device_name, d.battery_level, d.is_charging, d.sim_cards_json, d.is_online, d.last_seen_at, d.created_at);
+        stmt.run(
+          d.device_id,
+          d.device_name || 'Android Device',
+          d.battery_level ?? 100,
+          d.is_charging ?? 0,
+          d.sim_cards_json || '[]',
+          d.sim_settings_json || '{}',
+          d.last_seen_at || Date.now(),
+          d.created_at || Date.now(),
+          d.owner_user_id || 'ADMIN',
+          d.device_token || ''
+        );
       }
+      console.log(`[SMS Gateway] Restored ${devRes.rows.length} permanent devices from PostgreSQL`);
     }
 
     // Sync messages
@@ -312,19 +335,20 @@ function upsertDevice(dev) {
     hasIncomingSimSettings ? 1 : 0
   );
 
-  // Async Dual-Write to PostgreSQL
+  // Async Dual-Write to PostgreSQL (permanent storage across Render restarts)
   try {
     const pgMod = getPg();
     if (pgMod?.connection?.pool) {
       pgMod.query(`
         INSERT INTO sms_devices (
-          device_id, device_name, battery_level, is_charging, sim_cards_json, is_online, last_seen_at, created_at, owner_user_id, device_token
-        ) VALUES ($1, $2, $3, $4, $5, 1, $6, $6, $7, $8)
+          device_id, device_name, battery_level, is_charging, sim_cards_json, sim_settings_json, is_online, last_seen_at, created_at, owner_user_id, device_token
+        ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7, $8, $9)
         ON CONFLICT(device_id) DO UPDATE SET
           device_name = EXCLUDED.device_name,
           battery_level = EXCLUDED.battery_level,
           is_charging = EXCLUDED.is_charging,
           sim_cards_json = EXCLUDED.sim_cards_json,
+          sim_settings_json = CASE WHEN $10 = 1 THEN EXCLUDED.sim_settings_json ELSE sms_devices.sim_settings_json END,
           is_online = 1,
           last_seen_at = EXCLUDED.last_seen_at,
           owner_user_id = CASE WHEN sms_devices.owner_user_id IS NULL OR sms_devices.owner_user_id = 'ADMIN' THEN EXCLUDED.owner_user_id ELSE sms_devices.owner_user_id END,
@@ -335,9 +359,11 @@ function upsertDevice(dev) {
         dev.batteryLevel !== undefined ? dev.batteryLevel : 100,
         dev.isCharging ? 1 : 0,
         JSON.stringify(dev.simCards || []),
+        simSettingsJson,
         now,
         ownerUserId,
-        deviceToken
+        deviceToken,
+        hasIncomingSimSettings ? 1 : 0
       ]).catch(e => console.warn('[SMS DB PG Device write warning]:', e.message));
     }
   } catch (e) {}
@@ -345,8 +371,16 @@ function upsertDevice(dev) {
 
 function updateDeviceSimSettings(deviceId, rawSimSettings) {
   const normalized = normalizeSimSettings(rawSimSettings);
+  const jsonStr = JSON.stringify(normalized);
+  const now = Date.now();
   db.prepare(`UPDATE devices SET sim_settings_json = ?, last_seen_at = ? WHERE device_id = ?`)
-    .run(JSON.stringify(normalized), Date.now(), deviceId);
+    .run(jsonStr, now, deviceId);
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      pgMod.query(`UPDATE sms_devices SET sim_settings_json = $1, last_seen_at = $2 WHERE device_id = $3`, [jsonStr, now, deviceId]).catch(() => {});
+    }
+  } catch (e) {}
   return normalized;
 }
 
@@ -375,6 +409,39 @@ function getDeviceByToken(token) {
   if (!token) return null;
   const row = db.prepare('SELECT * FROM devices WHERE device_token = ?').get(token);
   return hydrateDeviceRow(row);
+}
+
+async function getDeviceByTokenAsync(token) {
+  const local = getDeviceByToken(token);
+  if (local) return local;
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      const res = await pgMod.query('SELECT * FROM sms_devices WHERE device_token = $1 LIMIT 1', [token]);
+      if (res?.rows?.length > 0) {
+        const d = res.rows[0];
+        db.prepare(`
+          INSERT OR REPLACE INTO devices (
+            device_id, device_name, battery_level, is_charging, sim_cards_json, sim_settings_json,
+            is_online, last_seen_at, created_at, owner_user_id, device_token
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+        `).run(
+          d.device_id,
+          d.device_name || 'Android Device',
+          d.battery_level ?? 100,
+          d.is_charging ?? 0,
+          d.sim_cards_json || '[]',
+          d.sim_settings_json || '{}',
+          d.last_seen_at || Date.now(),
+          d.created_at || Date.now(),
+          d.owner_user_id || 'ADMIN',
+          d.device_token || token
+        );
+        return getDeviceByToken(token);
+      }
+    }
+  } catch (e) {}
+  return null;
 }
 
 function updateDeviceConfig(deviceId, webhookUrl, senderWhitelist) {
@@ -644,6 +711,7 @@ module.exports = {
   updateDeviceSimSettings,
   deleteDevice,
   getDeviceByToken,
+  getDeviceByTokenAsync,
   updateDeviceConfig,
   setDeviceOnlineStatus,
   getDevice,
