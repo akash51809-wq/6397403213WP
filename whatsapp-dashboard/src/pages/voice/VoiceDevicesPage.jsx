@@ -48,6 +48,13 @@ export default function VoiceDevicesPage() {
           <p>View connected phones, SIM numbers, SIM selection, online status &amp; calling availability</p>
         </div>
         <div className="actions">
+          <a
+            href="/download/ERS-SMS-Gateway.apk"
+            download="ERS-SMS-Gateway.apk"
+            className="btn"
+          >
+            ⬇ Download Gateway APK
+          </a>
           <button type="button" className="btn" onClick={loadDevices} disabled={loading}>
             ↻ Refresh Devices
           </button>
@@ -71,6 +78,18 @@ export default function VoiceDevicesPage() {
               <div style={{ fontSize: 36, marginBottom: 8 }}>📞</div>
               <strong>Koi Android Device Connected Nahi Hai</strong>
               <p>ERS Gateway APK download karke QR scan karein, phir device yahan automatic show hoga.</p>
+              <div style={{ marginTop: 12, display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+                <a
+                  href="/download/ERS-SMS-Gateway.apk"
+                  download="ERS-SMS-Gateway.apk"
+                  className="btn primary"
+                >
+                  ⬇ Download Gateway APK
+                </a>
+                <button type="button" className="btn" onClick={() => navigate('/sms/devices')}>
+                  📷 Scan QR to Pair
+                </button>
+              </div>
             </div>
           ) : (
             <div className="table-wrap">
