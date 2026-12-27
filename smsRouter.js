@@ -162,6 +162,17 @@ function initSmsWebSocket(server) {
             }
           }
 
+          // 3b. Calling Gateway live status callback from phone
+          else if (event === 'call_status') {
+            try {
+              const voiceDb = require('./utils/voiceDb');
+              voiceDb.upsertCallStatus({ ...data, ownerUserId: authenticatedOwnerUserId || 'ADMIN' });
+              console.log(`[Voice Gateway] Call status update: callId=${data.callId}, status=${data.status}, duration=${data.durationSec || 0}s`);
+            } catch (vcErr) {
+              console.warn('[Voice Gateway] call_status save notice:', vcErr.message);
+            }
+          }
+
           // 4. Ping / Pong heartbeat
           else if (event === 'pong') {
             // Heartbeat ack

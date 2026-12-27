@@ -200,14 +200,22 @@ class MainActivity : AppCompatActivity() {
         val outDesc = when (prefs.outgoingSimPreference) {
             0 -> "आउटगोइंग: SIM 1"
             1 -> "आउटगोइंग: SIM 2"
+            -2 -> "आउटगोइंग: बंद"
             else -> "आउटगोइंग: Both"
         }
         val inDesc = when (prefs.incomingSimPreference) {
             0 -> "इनकमिंग: SIM 1"
             1 -> "इनकमिंग: SIM 2"
+            -2 -> "इनकमिंग: बंद"
             else -> "इनकमिंग: Both"
         }
-        binding.tvSimRoutingBadge.text = "$outDesc | $inDesc"
+        val callDesc = when (prefs.callSimPreference) {
+            0 -> "कॉलिंग: SIM 1"
+            1 -> "कॉलिंग: SIM 2"
+            -2 -> "कॉलिंग: बंद"
+            else -> "कॉलिंग: Both"
+        }
+        binding.tvSimRoutingBadge.text = "$outDesc | $inDesc | $callDesc"
 
         if (sims.isEmpty()) {
             binding.tvSimInfo.text = "कोई एक्टिव सिम कार्ड नहीं मिला या अनुमति नहीं मिली।"
@@ -219,6 +227,7 @@ class MainActivity : AppCompatActivity() {
             sb.append("\n[रूटिंग नियम]:\n")
             sb.append("• $outDesc\n")
             sb.append("• $inDesc\n")
+            sb.append("• $callDesc (Auto Retry: ${prefs.callAutoRetryMax}x)\n")
             if (prefs.senderIdFilterMode.equals("custom", ignoreCase = true) && prefs.senderIdWhitelist.isNotBlank()) {
                 sb.append("• सेंडर ID फ़िल्टर: केवल [${prefs.senderIdWhitelist}]")
             } else {
@@ -258,6 +267,8 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.RECEIVE_SMS,
             Manifest.permission.READ_SMS,
             Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CALL_LOG,
             Manifest.permission.CAMERA
         )
 

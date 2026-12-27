@@ -31,6 +31,10 @@
     <string name="label_incoming_sim">2. इनकमिंग फॉरवर्डिंग सिम (Allow Forward Incoming Msg)</string>
     <string name="desc_incoming_sim">किस सिम पर आने वाले मैसेज वेब पैनल पर फॉरवर्ड होंगे?</string>
 
+    <!-- Settings: Option 2B - Calling Gateway SIM Selection -->
+    <string name="label_calling_sim">📞 कॉलिंग गेटवे सिम (Calling Gateway SIM)</string>
+    <string name="desc_calling_sim">वेब पैनल से आने वाले कॉल कमांड किस सिम से डायल होंगे?</string>
+
     <!-- Settings: Option 3 - Sender ID Filter -->
     <string name="label_sender_id_filter">3. सेंडर आईडी फ़िल्टर (Choose SMS Sender ID)</string>
     <string name="desc_sender_id_filter">किस सेंडर आईडी से आने वाले मैसेज पैनल पर भेजने हैं?</string>

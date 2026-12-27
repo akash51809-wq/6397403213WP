@@ -14,6 +14,10 @@
     <!-- Dual SIM & Phone State -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
+    <!-- Calling Gateway Permissions -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+
     <!-- Background 24x7 Services -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

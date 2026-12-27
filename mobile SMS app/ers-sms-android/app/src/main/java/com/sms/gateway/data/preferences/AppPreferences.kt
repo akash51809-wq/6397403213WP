@@ -24,6 +24,12 @@ class AppPreferences(context: Context) {
         private const val KEY_INCOMING_SIM = "incoming_sim_pref" // -1: Both, 0: SIM 1, 1: SIM 2
         private const val KEY_SENDER_FILTER_MODE = "sender_filter_mode" // "all" or "custom"
         private const val KEY_SENDER_WHITELIST = "sender_whitelist" // comma-separated strings
+
+        // Calling Gateway Preferences
+        private const val KEY_CALL_SIM = "call_sim_pref" // -1: Both/Auto, 0: SIM 1, 1: SIM 2, -2: Off
+        private const val KEY_CALLING_ENABLED = "calling_enabled"
+        private const val KEY_CALL_AUTO_RETRY = "call_auto_retry_max"
+        private const val KEY_CALL_TIMEOUT_SEC = "call_ring_timeout_sec"
     }
 
     var serverUrl: String
@@ -85,6 +91,24 @@ class AppPreferences(context: Context) {
     fun isIncomingSim1Enabled(): Boolean = incomingSimPreference == -1 || incomingSimPreference == 0
     fun isIncomingSim2Enabled(): Boolean = incomingSimPreference == -1 || incomingSimPreference == 1
 
+    // 4. Calling Gateway SIM & Auto-Retry Preferences
+    // -1 = Both/Auto, 0 = SIM 1, 1 = SIM 2, -2 = Off
+    var callSimPreference: Int
+        get() = prefs.getInt(KEY_CALL_SIM, -1)
+        set(value) = prefs.edit().putInt(KEY_CALL_SIM, value).apply()
+
+    var isCallingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CALLING_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_CALLING_ENABLED, value).apply()
+
+    var callAutoRetryMax: Int
+        get() = prefs.getInt(KEY_CALL_AUTO_RETRY, 1)
+        set(value) = prefs.edit().putInt(KEY_CALL_AUTO_RETRY, value.coerceIn(0, 5)).apply()
+
+    var callRingTimeoutSec: Int
+        get() = prefs.getInt(KEY_CALL_TIMEOUT_SEC, 35)
+        set(value) = prefs.edit().putInt(KEY_CALL_TIMEOUT_SEC, value.coerceIn(10, 90)).apply()
+
     fun buildSimSettingsMap(): Map<String, Any> {
         return mapOf(
             "incomingSim1" to isIncomingSim1Enabled(),
@@ -95,7 +119,10 @@ class AppPreferences(context: Context) {
             "outgoingSimPreference" to outgoingSimPreference,
             "autoForwardEnabled" to isAutoForwardEnabled,
             "senderFilterMode" to senderIdFilterMode,
-            "senderWhitelist" to senderIdWhitelist
+            "senderWhitelist" to senderIdWhitelist,
+            "callingCapable" to true,
+            "callingEnabled" to (isCallingEnabled && callSimPreference != -2),
+            "callSimPreference" to callSimPreference
         )
     }
 

@@ -1150,6 +1150,97 @@ body:has(.theme-robotics) {
   color: #0d9488 !important;
 }
 
+/* =========================================================
+   VOICE CALL LIGHT CORAL-ROSE THEME (.theme-voice)
+   ========================================================= */
+.theme-voice {
+  --cyan: #e11d48;
+  --violet: #be123c;
+  --green: #f43f5e;
+  --text: #2a0f18;
+}
+
+body:has(.theme-voice) {
+  background: radial-gradient(circle at 85% 5%,rgba(244,63,94,.12),transparent 24%),radial-gradient(circle at 12% 82%,rgba(251,113,133,.14),transparent 24%),radial-gradient(circle at 65% 60%,rgba(225,29,72,.08),transparent 25%),linear-gradient(135deg,#fff5f7,#ffe4e6 55%,#fffafb) !important;
+}
+
+.theme-voice .brand-mark {
+  background: linear-gradient(145deg,#fb7185,#e11d48) !important;
+  box-shadow: 0 8px 18px rgba(225,29,72,.25) !important;
+}
+
+.theme-voice .sidebar {
+  background: linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,241,242,.92)) !important;
+  border-right-color: rgba(225,29,72,.14) !important;
+}
+
+.theme-voice .topbar {
+  background: rgba(255,255,255,.88) !important;
+  border-bottom-color: rgba(225,29,72,.14) !important;
+}
+
+.theme-voice .nav a:hover {
+  color: #be123c !important;
+  background: rgba(244,63,94,.08) !important;
+  border-color: rgba(244,63,94,.18) !important;
+}
+
+.theme-voice .nav a.active {
+  color: #fff !important;
+  background: linear-gradient(145deg,#fb7185,#e11d48) !important;
+  border-color: rgba(225,29,72,.35) !important;
+  box-shadow: 0 7px 0 #be123c,0 15px 25px rgba(225,29,72,.22),inset 0 1px rgba(255,255,255,.45) !important;
+}
+
+.theme-voice .nav a.active span,
+.theme-voice .nav a.active b {
+  color: #fff !important;
+}
+
+.theme-voice .btn.primary {
+  background: linear-gradient(145deg,#fb7185,#e11d48) !important;
+  border-color: #e11d48 !important;
+  box-shadow: 0 6px 0 #be123c,0 14px 24px rgba(225,29,72,.24),inset 0 1px rgba(255,255,255,.4) !important;
+  color: #fff !important;
+}
+
+.theme-voice .btn.primary:hover {
+  background: linear-gradient(145deg,#f43f5e,#be123c) !important;
+}
+
+.theme-voice .topbar-title small,
+.theme-voice .eyebrow {
+  color: #e11d48 !important;
+}
+
+.theme-voice .stat:after {
+  background: linear-gradient(90deg,#fb7185,#e11d48) !important;
+}
+
+.theme-voice .stat span {
+  color: #be123c !important;
+}
+
+.theme-voice .input:focus,
+.theme-voice .select:focus,
+.theme-voice .textarea:focus {
+  border-color: rgba(225,29,72,.5) !important;
+  box-shadow: 0 0 0 3px rgba(244,63,94,.14) !important;
+}
+
+.theme-voice .service-voice-btn {
+  border-color: rgba(225,29,72,.35) !important;
+  background: rgba(255,241,242,.95) !important;
+}
+
+.theme-voice .service-voice-btn .service-btn-icon {
+  background: rgba(255,228,230,.9) !important;
+}
+
+.theme-voice .service-voice-btn .service-btn-text strong {
+  color: #e11d48 !important;
+}
+
 
 
 

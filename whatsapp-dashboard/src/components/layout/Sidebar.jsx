@@ -87,6 +87,7 @@ export const Sidebar = React.memo(function Sidebar() {
   const isPlanApiActive = location.pathname.startsWith('/plans') || location.pathname.startsWith('/services/plan-api') || location.pathname === '/plan-api'
   const isGstActive = location.pathname.startsWith('/gst') || location.pathname.startsWith('/services/gst')
   const isRoboticsActive = location.pathname.startsWith('/robotics') || location.pathname.startsWith('/services/robotics')
+  const isVoiceActive = location.pathname.startsWith('/voice') || location.pathname.startsWith('/services/voice')
   const closeMobile = () => setSidebarOpen(false)
 
   const [openRoboticsGroup, setOpenRoboticsGroup] = useState('')
@@ -151,7 +152,7 @@ export const Sidebar = React.memo(function Sidebar() {
       {/* Brand Header - Logo Only */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '12px 14px', boxSizing: 'border-box', overflow: 'hidden' }}>
         <NavLink 
-          to={isSmsActive ? "/sms/dashboard" : isPlanApiActive ? "/plans/dashboard" : isGstActive ? "/gst/dashboard" : isRoboticsActive ? "/robotics/dashboard" : "/dashboard"} 
+          to={isSmsActive ? "/sms/dashboard" : isVoiceActive ? "/voice/dashboard" : isPlanApiActive ? "/plans/dashboard" : isGstActive ? "/gst/dashboard" : isRoboticsActive ? "/robotics/dashboard" : "/dashboard"} 
           onClick={closeMobile} 
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', overflow: 'hidden' }}
           title={companySettings?.companyName || "Easy Recharge Solution"}
@@ -432,6 +433,30 @@ export const Sidebar = React.memo(function Sidebar() {
                 </div>
               )
             })}
+          </>
+        ) : isVoiceActive ? (
+          /* =========================================================
+             VOICE CALL GATEWAY NAVIGATION
+             ========================================================= */
+          <>
+            <NavLink to="/voice/dashboard" className={({ isActive }) => (isActive ? 'active' : '')} onClick={closeMobile} data-title="Dashboard">
+              <span>⌂</span><b>Dashboard</b>
+            </NavLink>
+            <NavLink to="/voice/devices" className={({ isActive }) => (isActive ? 'active' : '')} onClick={closeMobile} data-title="My Device">
+              <span>📱</span><b>My Device</b>
+            </NavLink>
+            <NavLink to="/voice/campaigns" className={({ isActive }) => (isActive ? 'active' : '')} onClick={closeMobile} data-title="Voice Campaign">
+              <span>📢</span><b>Voice Campaign</b>
+            </NavLink>
+            <NavLink to="/voice/reports" className={({ isActive }) => (isActive ? 'active' : '')} onClick={closeMobile} data-title="Call Reports">
+              <span>📊</span><b>Call Reports</b>
+            </NavLink>
+            <NavLink to="/voice/settings" className={({ isActive }) => (isActive ? 'active' : '')} onClick={closeMobile} data-title="Settings">
+              <span>⚙</span><b>Settings</b>
+            </NavLink>
+            <NavLink to="/voice/api-docs" className={({ isActive }) => (isActive ? 'active' : '')} onClick={closeMobile} data-title="API Document">
+              <span>🔑</span><b>API Document</b>
+            </NavLink>
           </>
         ) : (
           /* =========================================================

@@ -1,9 +1,12 @@
 package com.sms.gateway.sms
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import androidx.core.app.ActivityCompat
@@ -58,5 +61,29 @@ class SimManager(private val context: Context) {
     fun getSubscriptionIdForSlot(slotIndex: Int): Int? {
         val sims = getAvailableSims()
         return sims.firstOrNull { it.slotIndex == slotIndex }?.subscriptionId
+    }
+
+    @SuppressLint("MissingPermission")
+    fun getPhoneAccountHandleForSlot(slotIndex: Int): PhoneAccountHandle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        return try {
+            val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return null
+            val accounts = telecomManager.callCapablePhoneAccounts
+            if (accounts.isNullOrEmpty()) return null
+
+            val subId = getSubscriptionIdForSlot(slotIndex)
+            if (subId != null) {
+                val matched = accounts.firstOrNull { handle ->
+                    handle.id == subId.toString() || handle.id.contains(subId.toString())
+                }
+                if (matched != null) return matched
+            }
+            if (slotIndex in accounts.indices) accounts[slotIndex] else accounts.firstOrNull()
+        } catch (e: Exception) {
+            null
+        }
     }
 }

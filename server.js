@@ -416,6 +416,7 @@ app.use('/api/settings/company', express.json({ limit: '15mb' }));
 app.use('/api/user/settings/auto-image', express.json({ limit: '15mb' }));
 app.use(authRouter);
 app.use(require('./smsRouter'));
+app.use(require('./voiceRouter'));
 app.use(require('./planRouter'));
 app.use(require('./gstRouter'));
 app.use(botApp);

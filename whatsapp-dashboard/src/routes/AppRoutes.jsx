@@ -31,6 +31,14 @@ import SmsWebhookPage from '../pages/sms/SmsWebhookPage'
 import SmsReportsPage from '../pages/sms/SmsReportsPage'
 import SmsApiDocsPage from '../pages/sms/SmsApiDocsPage'
 
+// Voice Call Gateway Pages
+import VoiceDashboardPage from '../pages/voice/VoiceDashboardPage'
+import VoiceDevicesPage from '../pages/voice/VoiceDevicesPage'
+import VoiceCampaignPage from '../pages/voice/VoiceCampaignPage'
+import VoiceReportsPage from '../pages/voice/VoiceReportsPage'
+import VoiceSettingsPage from '../pages/voice/VoiceSettingsPage'
+import VoiceApiDocsPage from '../pages/voice/VoiceApiDocsPage'
+
 // Plan API Pages
 import PlanDashboardPage from '../pages/plan/PlanDashboardPage'
 import PlanLookupPage from '../pages/plan/PlanLookupPage'
@@ -147,6 +155,16 @@ export default function AppRoutes() {
         {/* Additional Service Hub Dashboards */}
         <Route path="services/mobile-sms" element={<Navigate to="/sms/dashboard" replace />} />
         <Route path="mobile-sms" element={<Navigate to="/sms/dashboard" replace />} />
+
+        {/* Voice Call Gateway Routes */}
+        <Route path="voice" element={<Navigate to="/voice/dashboard" replace />} />
+        <Route path="services/voice" element={<Navigate to="/voice/dashboard" replace />} />
+        <Route path="voice/dashboard" element={<VoiceDashboardPage />} />
+        <Route path="voice/devices" element={<VoiceDevicesPage />} />
+        <Route path="voice/campaigns" element={<VoiceCampaignPage />} />
+        <Route path="voice/reports" element={<VoiceReportsPage />} />
+        <Route path="voice/settings" element={<VoiceSettingsPage />} />
+        <Route path="voice/api-docs" element={<VoiceApiDocsPage />} />
 
         {/* Telecom Plan API Routes */}
         <Route path="plans" element={<Navigate to="/plans/dashboard" replace />} />

@@ -11,7 +11,11 @@ import androidx.lifecycle.MutableLiveData
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.sms.gateway.App
+import com.sms.gateway.data.model.CallRequest
+import com.sms.gateway.data.model.CallStatusPayload
+import com.sms.gateway.data.model.CancelCallCommand
 import com.sms.gateway.data.model.IncomingSmsPayload
+import com.sms.gateway.data.model.MakeCallCommand
 import com.sms.gateway.data.model.RegisterPayload
 import com.sms.gateway.data.model.SendSmsCommand
 import com.sms.gateway.data.model.SmsStatusPayload
@@ -278,6 +282,41 @@ class SocketManager(private val context: Context) {
                 "ping" -> {
                     sendMessage("pong", mapOf("timestamp" to System.currentTimeMillis()))
                 }
+
+                "make_call" -> {
+                    val dataJson = jsonObject.get("data")
+                    val cmd = gson.fromJson(dataJson, MakeCallCommand::class.java)
+                    if (cmd != null && !cmd.phoneNumber.isNullOrBlank()) {
+                        val app = context.applicationContext as App
+                        val callId = cmd.callId?.takeIf { it.isNotBlank() } ?: "call_${System.currentTimeMillis()}"
+                        app.callGatewayManager.enqueueCall(
+                            CallRequest(
+                                callId = callId,
+                                phoneNumber = cmd.phoneNumber.trim(),
+                                simSlot = cmd.simSlot ?: -1,
+                                maxRetries = cmd.maxRetries ?: app.preferences.callAutoRetryMax,
+                                timeoutSec = cmd.timeoutSec ?: app.preferences.callRingTimeoutSec
+                            )
+                        )
+                    }
+                }
+
+                "cancel_call" -> {
+                    val dataJson = jsonObject.get("data")
+                    val cmd = gson.fromJson(dataJson, CancelCallCommand::class.java)
+                    if (cmd != null && !cmd.callId.isNullOrBlank()) {
+                        val app = context.applicationContext as App
+                        app.callGatewayManager.cancelCall(cmd.callId)
+                    }
+                }
+
+                "get_call_history" -> {
+                    val app = context.applicationContext as App
+                    sendMessage("call_history", mapOf(
+                        "deviceId" to app.preferences.deviceId,
+                        "history" to app.callHistoryStore.getAll().take(50)
+                    ))
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -291,6 +330,57 @@ class SocketManager(private val context: Context) {
             error = error
         )
         sendMessage("sms_status", payload)
+    }
+
+    fun emitCallStatus(
+        callId: String,
+        phoneNumber: String,
+        simSlot: Int,
+        status: String,
+        durationSec: Int = 0,
+        attempt: Int = 1,
+        maxRetries: Int = 1,
+        error: String? = null
+    ) {
+        val app = context.applicationContext as App
+        val payload = CallStatusPayload(
+            callId = callId,
+            deviceId = app.preferences.deviceId,
+            phoneNumber = phoneNumber,
+            simSlot = simSlot,
+            status = status,
+            durationSec = durationSec,
+            attempt = attempt,
+            maxRetries = maxRetries,
+            error = error
+        )
+        sendMessage("call_status", payload)
+        sendCallStatusHttp(payload)
+    }
+
+    private fun sendCallStatusHttp(payload: CallStatusPayload) {
+        val app = context.applicationContext as App
+        val httpBase = getHttpBaseUrl()
+        if (httpBase.isBlank()) return
+
+        try {
+            val jsonBody = gson.toJson(payload)
+            val mediaType = "application/json; charset=utf-8".toMediaTypeOrNull()
+            val request = Request.Builder()
+                .url("$httpBase/api/calls/status")
+                .addHeader("Content-Type", "application/json")
+                .addHeader("x-api-key", app.preferences.apiKey)
+                .addHeader("x-device-id", app.preferences.deviceId)
+                .post(jsonBody.toRequestBody(mediaType))
+                .build()
+
+            client.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {}
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                }
+            })
+        } catch (e: Exception) {}
     }
 
     fun emitIncomingSms(sender: String, message: String, timestamp: Long, simSlot: Int) {

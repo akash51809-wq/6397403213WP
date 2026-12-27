@@ -82,12 +82,20 @@ const pageMeta = {
   '/robotics/setting/language': { title: 'LANGUAGE', eyebrow: 'ROBOTICS · SETTINGS' },
   '/robotics/setting/login-history': { title: 'LOGIN HISTORY', eyebrow: 'ROBOTICS · SETTINGS' },
   '/robotics/setting/lapu-settings': { title: 'LAPU SETTINGS', eyebrow: 'ROBOTICS · SETTINGS' },
-  '/robotics/setting/add-callback': { title: 'ADD CALLBACK', eyebrow: 'ROBOTICS · SETTINGS' }
+  '/robotics/setting/add-callback': { title: 'ADD CALLBACK', eyebrow: 'ROBOTICS · SETTINGS' },
+  '/voice': { title: 'Voice Call Dashboard', eyebrow: 'VOICE CALL GATEWAY' },
+  '/voice/dashboard': { title: 'Voice Call Dashboard', eyebrow: 'VOICE CALL GATEWAY' },
+  '/voice/devices': { title: 'My Device', eyebrow: 'VOICE CALL · DEVICES' },
+  '/voice/campaigns': { title: 'Voice Campaign', eyebrow: 'VOICE CALL · CAMPAIGNS' },
+  '/voice/reports': { title: 'Call Reports', eyebrow: 'VOICE CALL · REPORTS' },
+  '/voice/settings': { title: 'Settings', eyebrow: 'VOICE CALL · SETTINGS' },
+  '/voice/api-docs': { title: 'API Document', eyebrow: 'VOICE CALL · API DOCS' }
 }
 
 const servicesList = [
   { id: 'whatsapp', name: 'WhatsApp', path: '/dashboard', icon: '💬', badge: 'Active', desc: 'WhatsApp Automation' },
   { id: 'mobile-sms', name: 'Mobile SMS', path: '/sms/dashboard', icon: '📱', badge: 'New', desc: 'SMS & OTP Service' },
+  { id: 'voice', name: 'VOICE CALL', path: '/voice/dashboard', icon: '📞', badge: 'New', desc: 'Auto Voice & Call Campaigns' },
   { id: 'plan-api', name: 'Plan API', path: '/plans/dashboard', icon: '⚡', badge: 'New', desc: 'Recharge & Plans' },
   { id: 'gst', name: 'GST', path: '/gst/dashboard', icon: '🏛️', badge: 'New', desc: 'Taxpayer & Return Filings' },
   { id: 'robotics', name: 'Robotics', path: '/robotics/dashboard', icon: '🤖', badge: 'New', desc: 'Lapu, Recharge & Accounts' }
@@ -120,17 +128,20 @@ export function Navbar() {
   const isPlanApiActive = location.pathname.startsWith('/plans') || location.pathname.startsWith('/services/plan-api') || location.pathname === '/plan-api'
   const isGstActive = location.pathname.startsWith('/gst') || location.pathname.startsWith('/services/gst')
   const isRoboticsActive = location.pathname.startsWith('/robotics') || location.pathname.startsWith('/services/robotics')
+  const isVoiceActive = location.pathname.startsWith('/voice') || location.pathname.startsWith('/services/voice')
 
   // Determine active service from current route
   let activeService = servicesList[0] // Default WhatsApp
   if (isSmsActive) {
     activeService = servicesList[1]
-  } else if (isPlanApiActive) {
+  } else if (isVoiceActive) {
     activeService = servicesList[2]
-  } else if (isGstActive) {
+  } else if (isPlanApiActive) {
     activeService = servicesList[3]
-  } else if (isRoboticsActive) {
+  } else if (isGstActive) {
     activeService = servicesList[4]
+  } else if (isRoboticsActive) {
+    activeService = servicesList[5]
   }
 
   const activeServiceKey = activeService.id === 'mobile-sms' ? 'sms' : (activeService.id === 'plan-api' ? 'plan' : activeService.id)
@@ -146,7 +157,7 @@ export function Navbar() {
     hasServicePlan = Boolean(currentUser?.planApiExpiresAt && new Date(currentUser.planApiExpiresAt).getTime() > now)
   } else if (activeServiceKey === 'gst') {
     hasServicePlan = Boolean(currentUser?.gstPlanExpiresAt && new Date(currentUser.gstPlanExpiresAt).getTime() > now)
-  } else if (activeServiceKey === 'robotics') {
+  } else if (activeServiceKey === 'robotics' || activeServiceKey === 'voice') {
     hasServicePlan = true
   }
 

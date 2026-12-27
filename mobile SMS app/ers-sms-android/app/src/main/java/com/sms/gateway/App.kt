@@ -7,6 +7,8 @@ import android.content.Context
 import android.os.Build
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import com.sms.gateway.call.CallGatewayManager
+import com.sms.gateway.call.CallHistoryStore
 import com.sms.gateway.data.model.SmsItem
 import com.sms.gateway.data.preferences.AppPreferences
 import com.sms.gateway.network.SocketManager
@@ -25,6 +27,12 @@ class App : Application() {
         private set
 
     lateinit var socketManager: SocketManager
+        private set
+
+    lateinit var callHistoryStore: CallHistoryStore
+        private set
+
+    lateinit var callGatewayManager: CallGatewayManager
         private set
 
     companion object {
@@ -71,6 +79,8 @@ class App : Application() {
         simManager = SimManager(this)
         smsSendManager = SmsSendManager(this)
         socketManager = SocketManager(this)
+        callHistoryStore = CallHistoryStore(this)
+        callGatewayManager = CallGatewayManager(this)
 
         createNotificationChannel()
     }

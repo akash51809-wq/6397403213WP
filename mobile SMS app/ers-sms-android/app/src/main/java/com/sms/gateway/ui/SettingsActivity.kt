@@ -47,6 +47,14 @@ class SettingsActivity : AppCompatActivity() {
             else -> binding.rbInBoth.isChecked = true
         }
 
+        // 2B. Calling Gateway SIM
+        when (prefs.callSimPreference) {
+            0 -> binding.rbCallSim1.isChecked = true
+            1 -> binding.rbCallSim2.isChecked = true
+            -2 -> binding.rbCallNone.isChecked = true
+            else -> binding.rbCallBoth.isChecked = true
+        }
+
         // 3. Sender ID Filter (Option 3)
         if (prefs.senderIdFilterMode.equals("custom", ignoreCase = true)) {
             binding.rbSenderCustom.isChecked = true
@@ -118,6 +126,14 @@ class SettingsActivity : AppCompatActivity() {
                 binding.rbInSim1.isChecked -> 0
                 binding.rbInSim2.isChecked -> 1
                 binding.rbInNone.isChecked -> -2
+                else -> -1
+            }
+
+            // 2B. Save Calling Gateway SIM preference
+            prefs.callSimPreference = when {
+                binding.rbCallSim1.isChecked -> 0
+                binding.rbCallSim2.isChecked -> 1
+                binding.rbCallNone.isChecked -> -2
                 else -> -1
             }
 
