@@ -15,6 +15,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.CallLog
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.telecom.Call
+import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
@@ -40,11 +43,13 @@ class CallGatewayManager(private val context: Context) {
     private val httpClient = SocketManager.createResilientClient()
 
     private var activeCall: CallRequest? = null
+    private var activeTelecomCall: Call? = null
     private var activeSimSlot: Int = 0
     private var dialStartedAt: Long = 0L
+    private var answeredAt: Long = 0L
     private var sawOffhook: Boolean = false
+    private var telecomManaged: Boolean = false
     private var timeoutRunnable: Runnable? = null
-    private var playRunnable: Runnable? = null
     private var isListening: Boolean = false
 
     private var preparedAudioFile: File? = null
@@ -77,6 +82,16 @@ class CallGatewayManager(private val context: Context) {
 
     @Synchronized
     fun getQueueSize(): Int = callQueue.size + (if (activeCall != null) 1 else 0)
+
+    fun isDefaultDialer(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        return try {
+            val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            tm?.defaultDialerPackage == context.packageName
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     @Synchronized
     fun enqueueCall(request: CallRequest) {
@@ -155,12 +170,15 @@ class CallGatewayManager(private val context: Context) {
 
         val next = callQueue.removeFirst()
         activeCall = next
+        activeTelecomCall = null
         activeSimSlot = resolveTargetSim(next.simSlot)
         dialStartedAt = System.currentTimeMillis()
+        answeredAt = 0L
         sawOffhook = false
+        telecomManaged = false
         preparedAudioFile = null
 
-        // Pre-download voice audio file in background while dialing
+        // Pre-download voice audio file in background while dialing/ringing
         if (next.audioUrl.isNotBlank()) {
             downloadAudioToCache(next.callId, next.audioUrl)
         }
@@ -252,6 +270,82 @@ class CallGatewayManager(private val context: Context) {
         }
     }
 
+    // =========================================================================
+    // Telecom InCallService Callbacks (Exact Ring -> Answered -> Auto-Disconnect)
+    // =========================================================================
+
+    @Synchronized
+    fun attachTelecomCall(call: Call) {
+        if (activeCall != null) {
+            activeTelecomCall = call
+            telecomManaged = true
+        }
+    }
+
+    @Synchronized
+    fun onTelecomDialing(call: Call) {
+        val current = activeCall ?: return
+        activeTelecomCall = call
+        telecomManaged = true
+        // Wait while ringing — do NOT play voice yet!
+        emitStatusOnly(current, activeSimSlot, CallOutcome.RINGING.name, 0, null)
+    }
+
+    @Synchronized
+    fun onTelecomCallAnswered(call: Call) {
+        val current = activeCall ?: return
+        activeTelecomCall = call
+        telecomManaged = true
+        if (answeredAt > 0L) return // Already playing
+
+        answeredAt = System.currentTimeMillis()
+        // Cancel ring timeout since recipient answered! Set max safety playback timeout (60s)
+        timeoutRunnable?.let { handler.removeCallbacks(it) }
+        val safetyRun = Runnable { disconnectActiveTelecomCall() }
+        timeoutRunnable = safetyRun
+        handler.postDelayed(safetyRun, 60000L)
+
+        emitStatusOnly(current, activeSimSlot, "IN_CALL", 0, null)
+        // Small 400ms audio stabilization delay after pickup, then play once & disconnect on completion
+        handler.postDelayed({
+            if (activeCall?.callId == current.callId) {
+                startVoiceAnnouncement(current)
+            }
+        }, 400L)
+    }
+
+    @Synchronized
+    fun onTelecomCallDisconnected(call: Call, causeCode: Int) {
+        val current = activeCall ?: return
+        if (!telecomManaged) return
+
+        stopAndRestoreAudio()
+        val durationSec = if (answeredAt > 0L) {
+            ((System.currentTimeMillis() - answeredAt) / 1000L).toInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+
+        val outcome = when {
+            answeredAt > 0L || durationSec > 0 -> CallOutcome.ANSWERED
+            causeCode == DisconnectCause.BUSY -> CallOutcome.BUSY
+            causeCode == DisconnectCause.REJECTED -> CallOutcome.REJECTED
+            causeCode == DisconnectCause.MISSED -> CallOutcome.NO_ANSWER
+            else -> CallOutcome.NO_ANSWER
+        }
+        completeActiveCall(outcome, durationSec, null)
+    }
+
+    private fun disconnectActiveTelecomCall() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                activeTelecomCall?.disconnect()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     private fun startVoiceAnnouncement(call: CallRequest) {
         if (activeCall?.callId != call.callId) return
         try {
@@ -279,18 +373,42 @@ class CallGatewayManager(private val context: Context) {
                     )
                 }
                 mp.setDataSource(audioFile.absolutePath)
-                mp.isLooping = true
+                mp.isLooping = false
                 mp.setVolume(1.0f, 1.0f)
+                mp.setOnCompletionListener {
+                    // Voice announcement complete -> auto disconnect call!
+                    handler.postDelayed({ disconnectActiveTelecomCall() }, 500L)
+                }
+                mp.setOnErrorListener { _, _, _ ->
+                    disconnectActiveTelecomCall()
+                    true
+                }
                 mp.prepare()
                 mp.start()
                 mediaPlayer = mp
             } else if (call.voiceText.isNotBlank() && ttsReady) {
+                ttsEngine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == call.callId) {
+                            handler.postDelayed({ disconnectActiveTelecomCall() }, 500L)
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        disconnectActiveTelecomCall()
+                    }
+                })
                 val params = Bundle()
                 params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_VOICE_CALL)
                 ttsEngine?.speak(call.voiceText, TextToSpeech.QUEUE_FLUSH, params, call.callId)
+            } else {
+                // No audio available -> disconnect cleanly
+                handler.postDelayed({ disconnectActiveTelecomCall() }, 1000L)
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            disconnectActiveTelecomCall()
         }
     }
 
@@ -308,8 +426,6 @@ class CallGatewayManager(private val context: Context) {
     }
 
     private fun stopAndRestoreAudio() {
-        playRunnable?.let { handler.removeCallbacks(it) }
-        playRunnable = null
         stopVoiceAnnouncementOnly()
         try {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -329,6 +445,11 @@ class CallGatewayManager(private val context: Context) {
         synchronized(this) {
             val current = activeCall ?: return
             if (current.callId != callId) return
+            if (answeredAt > 0L) {
+                disconnectActiveTelecomCall()
+                return
+            }
+            disconnectActiveTelecomCall()
             val duration = queryRecentOutgoingDuration(current.phoneNumber, dialStartedAt)
             if (duration > 0) {
                 completeActiveCall(CallOutcome.ANSWERED, duration, null)
@@ -374,18 +495,25 @@ class CallGatewayManager(private val context: Context) {
 
     private fun handleTelephonyState(state: Int) {
         val current = activeCall ?: return
+        // When GatewayInCallService (Default Dialer) is active, it handles exact STATE_ACTIVE & DISCONNECTED!
+        if (telecomManaged) return
+
         when (state) {
             TelephonyManager.CALL_STATE_OFFHOOK -> {
                 if (!sawOffhook) {
                     sawOffhook = true
                     emitStatusOnly(current, activeSimSlot, CallOutcome.RINGING.name, 0, null)
-
-                    // Wait ~4.5s for ring pickup, then play voice announcement in loop until call ends
-                    if (current.audioUrl.isNotBlank() || current.voiceText.isNotBlank()) {
-                        playRunnable?.let { handler.removeCallbacks(it) }
-                        val r = Runnable { startVoiceAnnouncement(current) }
-                        playRunnable = r
-                        handler.postDelayed(r, 4500L)
+                    if (!isDefaultDialer()) {
+                        App.addLog(
+                            SmsItem(
+                                id = "${current.callId}_dialer_warn",
+                                address = "[CALL] Default Dialer आवश्यक",
+                                message = "कॉल रिसीव होने पर ही आवाज़ चलाने के लिए कृपया ऐप को Default Dialer पर सेट करें।",
+                                type = SmsType.SENT,
+                                simSlot = activeSimSlot,
+                                status = SmsStatus.FAILED
+                            )
+                        )
                     }
                 }
             }
@@ -393,26 +521,20 @@ class CallGatewayManager(private val context: Context) {
                 if (sawOffhook) {
                     stopAndRestoreAudio()
                     val callIdSnapshot = current.callId
-                    // Wait 1500ms so Android flushes CallLog.Calls duration reliably
                     handler.postDelayed({
                         synchronized(this) {
                             val stillActive = activeCall ?: return@postDelayed
                             if (stillActive.callId != callIdSnapshot) return@postDelayed
 
                             val elapsedMs = System.currentTimeMillis() - dialStartedAt
-                            var durationSec = queryRecentOutgoingDuration(stillActive.phoneNumber, dialStartedAt)
-                            if (durationSec <= 0 && elapsedMs >= 10000L) {
-                                // Second quick check in case CallLog write lagged
-                                durationSec = queryRecentOutgoingDuration(stillActive.phoneNumber, dialStartedAt)
-                            }
-
+                            val durationSec = queryRecentOutgoingDuration(stillActive.phoneNumber, dialStartedAt)
                             val outcome = when {
                                 durationSec > 0 -> CallOutcome.ANSWERED
                                 elapsedMs < 8000L -> CallOutcome.BUSY
                                 elapsedMs >= (stillActive.timeoutSec - 3) * 1000L -> CallOutcome.NO_ANSWER
                                 else -> CallOutcome.REJECTED
                             }
-                            completeActiveCall(outcome, durationSec, null)
+                            completeActiveCall(outcome, durationSec, if (!isDefaultDialer()) "Set app as Default Dialer for in-call voice playback" else null)
                         }
                     }, 1500L)
                 }
@@ -460,7 +582,10 @@ class CallGatewayManager(private val context: Context) {
         val call = activeCall ?: return
         val simUsed = activeSimSlot
         activeCall = null
+        activeTelecomCall = null
         sawOffhook = false
+        answeredAt = 0L
+        telecomManaged = false
 
         emitAndRecord(call, simUsed, outcome, durationSec, error)
 

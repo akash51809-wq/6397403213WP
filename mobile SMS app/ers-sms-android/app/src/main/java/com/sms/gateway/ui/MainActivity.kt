@@ -1,6 +1,7 @@
 package com.sms.gateway.ui
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.EditText
@@ -79,6 +81,8 @@ class MainActivity : AppCompatActivity() {
 
         // Lock-screen persistence: check battery optimization once
         checkBatteryOptimization()
+        // Prompt once for Default Dialer role so InCallService detects exact Call Answered & Auto-Disconnect
+        requestDefaultDialerRole()
     }
 
     override fun onResume() {
@@ -234,6 +238,35 @@ class MainActivity : AppCompatActivity() {
                 sb.append("• सेंडर ID फ़िल्टर: All (सभी मैसेज)")
             }
             binding.tvSimInfo.text = sb.toString().trim()
+        }
+    }
+
+    private val dialerRoleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        val app = applicationContext as App
+        if (app.callGatewayManager.isDefaultDialer()) {
+            Toast.makeText(this, "✅ Calling Gateway (Default Dialer) सक्रिय है!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun requestDefaultDialerRole() {
+        val app = applicationContext as App
+        if (app.callGatewayManager.isDefaultDialer()) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(RoleManager::class.java)
+                if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) && !roleManager.isRoleHeld(RoleManager.ROLE_DIALER)) {
+                    dialerRoleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER))
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val intent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
+                    putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, packageName)
+                }
+                dialerRoleLauncher.launch(intent)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
     }
 

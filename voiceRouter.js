@@ -331,6 +331,22 @@ router.post('/api/voice/campaigns', authRequired, (req, res) => {
   }
 });
 
+async function waitForCallCompletion(callId, maxWaitMs = 95000) {
+  const deadline = Date.now() + maxWaitMs;
+  const terminal = new Set(['ANSWERED', 'ENDED', 'BUSY', 'REJECTED', 'NO_ANSWER', 'FAILED', 'CANCELLED']);
+  while (Date.now() < deadline) {
+    try {
+      const row = voiceDb.db.prepare('SELECT status, ended_at FROM voice_calls WHERE call_id = ?').get(callId);
+      if (!row || row.ended_at > 0 || terminal.has(String(row.status || '').toUpperCase())) {
+        return;
+      }
+    } catch (e) {
+      return;
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
 function scheduleCampaignStep(campaignId, isAdmin) {
   if (activeCampaignTimers.has(campaignId)) {
     clearTimeout(activeCampaignTimers.get(campaignId));
@@ -351,7 +367,7 @@ function scheduleCampaignStep(campaignId, isAdmin) {
     }
 
     const nextNumber = camp.numbers[camp.current_index];
-    await dispatchSingleCall({
+    const dispatchRes = await dispatchSingleCall({
       ownerUserId: camp.owner_user_id,
       isAdmin,
       phoneNumber: nextNumber,
@@ -365,15 +381,28 @@ function scheduleCampaignStep(campaignId, isAdmin) {
       audioUrl: camp.audio_url
     });
 
-    const nextIndex = camp.current_index + 1;
-    if (nextIndex >= camp.numbers.length) {
+    // Wait for the call to finish (ring -> receive -> voice complete -> disconnect) before starting Call Interval
+    if (dispatchRes && dispatchRes.ok && dispatchRes.callId) {
+      const settings = voiceDb.getVoiceSettings(camp.owner_user_id);
+      const maxWaitMs = ((Number(settings.call_timeout_sec || 35) + 65) * (Number(settings.retry_limit || 0) + 1)) * 1000;
+      await waitForCallCompletion(dispatchRes.callId, maxWaitMs);
+    }
+
+    const latestCamp = voiceDb.getCampaign(campaignId);
+    if (!latestCamp || latestCamp.status !== 'RUNNING') {
+      activeCampaignTimers.delete(campaignId);
+      return;
+    }
+
+    const nextIndex = latestCamp.current_index + 1;
+    if (nextIndex >= latestCamp.numbers.length) {
       voiceDb.updateCampaignState(campaignId, { currentIndex: nextIndex, status: 'COMPLETED' });
       activeCampaignTimers.delete(campaignId);
       return;
     }
 
     voiceDb.updateCampaignState(campaignId, { currentIndex: nextIndex });
-    const timer = setTimeout(runNext, Math.max(3, Number(camp.call_interval_sec || 10)) * 1000);
+    const timer = setTimeout(runNext, Math.max(3, Number(latestCamp.call_interval_sec || 10)) * 1000);
     if (timer.unref) timer.unref();
     activeCampaignTimers.set(campaignId, timer);
   };
