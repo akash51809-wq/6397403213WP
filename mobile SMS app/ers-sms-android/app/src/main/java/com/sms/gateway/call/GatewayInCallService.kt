@@ -12,6 +12,27 @@ class GatewayInCallService : InCallService() {
     private var activeCallback: Call.Callback? = null
     private var trackedCall: Call? = null
 
+    private fun evaluateCallState(app: App, call: Call, state: Int) {
+        when (state) {
+            Call.STATE_DIALING, Call.STATE_CONNECTING -> {
+                app.callGatewayManager.onTelecomDialing(call)
+            }
+            Call.STATE_ACTIVE -> {
+                val connectTime = call.details?.connectTimeMillis ?: 0L
+                if (connectTime > 0L) {
+                    app.callGatewayManager.onTelecomCallAnswered(call)
+                } else {
+                    // Early media (Caller Tune / 183 Progress) - still waiting for real pickup
+                    app.callGatewayManager.onTelecomDialing(call)
+                }
+            }
+            Call.STATE_DISCONNECTED -> {
+                val causeCode = call.details?.disconnectCause?.code ?: -1
+                app.callGatewayManager.onTelecomCallDisconnected(call, causeCode)
+            }
+        }
+    }
+
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         trackedCall = call
@@ -22,21 +43,19 @@ class GatewayInCallService : InCallService() {
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
                 super.onStateChanged(call, state)
-                when (state) {
-                    Call.STATE_DIALING, Call.STATE_CONNECTING -> {
-                        app.callGatewayManager.onTelecomDialing(call)
-                    }
-                    Call.STATE_ACTIVE -> {
-                        // Exact moment recipient answers the call!
-                        app.callGatewayManager.onTelecomCallAnswered(call)
-                    }
-                    Call.STATE_DISCONNECTED -> {
-                        val causeCode = call.details?.disconnectCause?.code ?: -1
-                        app.callGatewayManager.onTelecomCallDisconnected(call, causeCode)
-                        try { call.unregisterCallback(this) } catch (e: Exception) {}
-                        trackedCall = null
-                        activeCallback = null
-                    }
+                evaluateCallState(app, call, state)
+                if (state == Call.STATE_DISCONNECTED) {
+                    try { call.unregisterCallback(this) } catch (e: Exception) {}
+                    trackedCall = null
+                    activeCallback = null
+                }
+            }
+
+            override fun onDetailsChanged(call: Call, details: Call.Details) {
+                super.onDetailsChanged(call, details)
+                @Suppress("DEPRECATION")
+                if (call.state == Call.STATE_ACTIVE && details.connectTimeMillis > 0L) {
+                    app.callGatewayManager.onTelecomCallAnswered(call)
                 }
             }
         }
@@ -44,11 +63,8 @@ class GatewayInCallService : InCallService() {
         activeCallback = callback
         call.registerCallback(callback)
 
-        // Handle initial state if already dialing/active
-        when (call.state) {
-            Call.STATE_DIALING, Call.STATE_CONNECTING -> app.callGatewayManager.onTelecomDialing(call)
-            Call.STATE_ACTIVE -> app.callGatewayManager.onTelecomCallAnswered(call)
-        }
+        @Suppress("DEPRECATION")
+        evaluateCallState(app, call, call.state)
     }
 
     override fun onCallRemoved(call: Call) {

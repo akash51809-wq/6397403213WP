@@ -965,15 +965,15 @@ const fs = require('fs');
 router.get(['/api/sms/version', '/api/sms/app-version'], (req, res) => {
   res.json({
     success: true,
-    versionCode: 3,
-    versionName: '2.0.1',
+    versionCode: 4,
+    versionName: '2.1.0',
     appName: 'ERS mobile SMS',
     apkUrl: '/download/ERS-SMS-Gateway.apk',
     downloadUrl: `${req.protocol}://${req.get('host')}/download/ERS-SMS-Gateway.apk`,
     minVersionCode: 1,
     mandatory: false,
-    releaseDate: '2026-10-23',
-    releaseNotes: '• New 3D Futuristic Glassmorphism UI\n• Dedicated Outgoing SIM Selection (SIM1/SIM2/Both)\n• Dedicated Incoming Forwarding SIM Selection (SIM1/SIM2/Both)\n• SMS Sender ID Filter (All vs Custom)\n• Instant QR Pairing & 24x7 Lock-Screen Auto-Connect\n• Automatic In-App Updates'
+    releaseDate: '2026-12-27',
+    releaseNotes: '• Calling Gateway with InCallService (Ring -> Answer -> Voice -> Auto-Disconnect)\n• Early-Media / Caller Tune Guard (connectTimeMillis check)\n• Multi-Device QR Pairing & Live SIM Routing Sync\n• In-App Auto Update Support'
   });
 });
 

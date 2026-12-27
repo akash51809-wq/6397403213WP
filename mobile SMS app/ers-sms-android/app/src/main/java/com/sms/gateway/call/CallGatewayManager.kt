@@ -298,6 +298,16 @@ class CallGatewayManager(private val context: Context) {
         telecomManaged = true
         if (answeredAt > 0L) return // Already playing
 
+        val connectTime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            call.details?.connectTimeMillis ?: 0L
+        } else 0L
+        val elapsedFromDial = System.currentTimeMillis() - dialStartedAt
+
+        // Guard against VoLTE early-media (Caller Tune) / instant busy IVR (< 2000ms or connectTime == 0)
+        if (connectTime <= 0L || elapsedFromDial < 2000L) {
+            return
+        }
+
         answeredAt = System.currentTimeMillis()
         // Cancel ring timeout since recipient answered! Set max safety playback timeout (60s)
         timeoutRunnable?.let { handler.removeCallbacks(it) }
@@ -306,12 +316,15 @@ class CallGatewayManager(private val context: Context) {
         handler.postDelayed(safetyRun, 60000L)
 
         emitStatusOnly(current, activeSimSlot, "IN_CALL", 0, null)
-        // Small 400ms audio stabilization delay after pickup, then play once & disconnect on completion
+        // Small 800ms stabilization delay after real pickup, then verify still ACTIVE & play once
         handler.postDelayed({
-            if (activeCall?.callId == current.callId) {
+            if (activeCall?.callId == current.callId &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                    @Suppress("DEPRECATION") (activeTelecomCall?.state == Call.STATE_ACTIVE))
+            ) {
                 startVoiceAnnouncement(current)
             }
-        }, 400L)
+        }, 800L)
     }
 
     @Synchronized
