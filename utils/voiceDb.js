@@ -92,6 +92,7 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_vc_device ON voice_calls(device_id);
     CREATE INDEX IF NOT EXISTS idx_vcamp_owner ON voice_campaigns(owner_user_id, created_at DESC);
   `);
+  try { db.exec(`ALTER TABLE voice_campaigns ADD COLUMN last_error TEXT DEFAULT '';`); } catch (e) {}
 }
 
 try {
@@ -329,18 +330,15 @@ function getCampaigns(ownerUserId = null) {
   });
 }
 
-function updateCampaignState(id, { status, currentIndex }) {
+function updateCampaignState(id, { status, currentIndex, lastError }) {
   const now = Date.now();
-  if (currentIndex !== undefined && status !== undefined) {
-    db.prepare('UPDATE voice_campaigns SET status = ?, current_index = ?, updated_at = ? WHERE id = ?')
-      .run(status, currentIndex, now, id);
-  } else if (status !== undefined) {
-    db.prepare('UPDATE voice_campaigns SET status = ?, updated_at = ? WHERE id = ?')
-      .run(status, now, id);
-  } else if (currentIndex !== undefined) {
-    db.prepare('UPDATE voice_campaigns SET current_index = ?, updated_at = ? WHERE id = ?')
-      .run(currentIndex, now, id);
-  }
+  const cur = getCampaign(id);
+  if (!cur) return null;
+  const nextStatus = status !== undefined ? status : cur.status;
+  const nextIdx = currentIndex !== undefined ? currentIndex : cur.current_index;
+  const nextErr = lastError !== undefined ? String(lastError || '') : (cur.last_error || '');
+  db.prepare('UPDATE voice_campaigns SET status = ?, current_index = ?, last_error = ?, updated_at = ? WHERE id = ?')
+    .run(nextStatus, nextIdx, nextErr, now, id);
   return getCampaign(id);
 }
 

@@ -383,9 +383,12 @@ function scheduleCampaignStep(campaignId, isAdmin) {
 
     // Wait for the call to finish (ring -> receive -> voice complete -> disconnect) before starting Call Interval
     if (dispatchRes && dispatchRes.ok && dispatchRes.callId) {
+      voiceDb.updateCampaignState(campaignId, { lastError: '' });
       const settings = voiceDb.getVoiceSettings(camp.owner_user_id);
       const maxWaitMs = ((Number(settings.call_timeout_sec || 35) + 65) * (Number(settings.retry_limit || 0) + 1)) * 1000;
       await waitForCallCompletion(dispatchRes.callId, maxWaitMs);
+    } else if (dispatchRes && !dispatchRes.ok) {
+      voiceDb.updateCampaignState(campaignId, { lastError: dispatchRes.message || 'Call dispatch failed' });
     }
 
     const latestCamp = voiceDb.getCampaign(campaignId);
@@ -424,7 +427,12 @@ router.post('/api/voice/campaigns/:id/action', authRequired, (req, res) => {
     }
 
     if (action === 'start') {
-      const updated = voiceDb.updateCampaignState(camp.id, { status: 'RUNNING' });
+      const check = getEligibleCallSocket(camp.owner_user_id, isAdmin, camp.device_id, camp.sim_slot);
+      if (!check.ws) {
+        voiceDb.updateCampaignState(camp.id, { status: 'PAUSED', lastError: check.reason });
+        return res.status(400).json({ success: false, message: check.reason });
+      }
+      const updated = voiceDb.updateCampaignState(camp.id, { status: 'RUNNING', lastError: '' });
       scheduleCampaignStep(camp.id, isAdmin);
       return res.json({ success: true, campaign: updated });
     }

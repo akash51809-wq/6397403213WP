@@ -250,7 +250,10 @@ function normalizeSimSettings(raw) {
     outgoingSim2,
     autoForwardEnabled: obj.autoForwardEnabled !== undefined ? Boolean(obj.autoForwardEnabled) : true,
     senderFilterMode: obj.senderFilterMode || 'all',
-    senderWhitelist: obj.senderWhitelist || ''
+    senderWhitelist: obj.senderWhitelist || '',
+    callingCapable: obj.callingCapable !== undefined ? Boolean(obj.callingCapable) : true,
+    callingEnabled: obj.callingEnabled !== undefined ? Boolean(obj.callingEnabled) : true,
+    callSimPreference: obj.callSimPreference !== undefined ? Number(obj.callSimPreference) : -1
   };
 }
 

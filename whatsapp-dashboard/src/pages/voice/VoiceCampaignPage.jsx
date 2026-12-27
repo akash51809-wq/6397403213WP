@@ -355,6 +355,9 @@ export default function VoiceCampaignPage() {
                           <div style={{ fontSize: 10, color: '#64748b' }}>
                             {c.voice_type === 'tts' ? '🎙 TTS' : '📁 Audio'} · SIM {c.sim_slot === 0 ? 'Auto' : c.sim_slot} · {c.call_interval_sec}s
                           </div>
+                          {c.last_error && (
+                            <div style={{ fontSize: 10, color: '#dc2626', marginTop: 2 }}>⚠️ {c.last_error}</div>
+                          )}
                         </td>
                         <td>
                           <strong>{c.current_index || 0} / {(c.numbers || []).length}</strong>
