@@ -350,7 +350,7 @@ function getVoiceSettings(ownerUserId) {
   return row || {
     owner_user_id: ownerUserId,
     max_calls_per_device: 100,
-    retry_limit: 1,
+    retry_limit: 0,
     call_timeout_sec: 35,
     daily_usage_limit: 500,
     updated_at: 0
@@ -371,7 +371,7 @@ function saveVoiceSettings(ownerUserId, { maxCallsPerDevice, retryLimit, callTim
   `).run(
     ownerUserId,
     Math.max(1, Number(maxCallsPerDevice || 100)),
-    Math.min(5, Math.max(0, Number(retryLimit ?? 1))),
+    Math.min(5, Math.max(0, Number(retryLimit ?? 0))),
     Math.min(90, Math.max(10, Number(callTimeoutSec || 35))),
     Math.max(1, Number(dailyUsageLimit || 500)),
     now

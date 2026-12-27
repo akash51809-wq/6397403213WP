@@ -102,7 +102,7 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_CALLING_ENABLED, value).apply()
 
     var callAutoRetryMax: Int
-        get() = prefs.getInt(KEY_CALL_AUTO_RETRY, 1)
+        get() = prefs.getInt(KEY_CALL_AUTO_RETRY, 0)
         set(value) = prefs.edit().putInt(KEY_CALL_AUTO_RETRY, value.coerceIn(0, 5)).apply()
 
     var callRingTimeoutSec: Int

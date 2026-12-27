@@ -295,7 +295,9 @@ class SocketManager(private val context: Context) {
                                 phoneNumber = cmd.phoneNumber.trim(),
                                 simSlot = cmd.simSlot ?: -1,
                                 maxRetries = cmd.maxRetries ?: app.preferences.callAutoRetryMax,
-                                timeoutSec = cmd.timeoutSec ?: app.preferences.callRingTimeoutSec
+                                timeoutSec = cmd.timeoutSec ?: app.preferences.callRingTimeoutSec,
+                                audioUrl = cmd.audioUrl?.trim() ?: "",
+                                voiceText = cmd.voiceText?.trim() ?: ""
                             )
                         )
                     }

@@ -20,9 +20,11 @@ data class CallRequest(
     val callId: String,
     val phoneNumber: String,
     val simSlot: Int = -1, // -1 = Auto, 0 = SIM 1, 1 = SIM 2
-    val maxRetries: Int = 1,
+    val maxRetries: Int = 0,
     val retryCount: Int = 0,
     val timeoutSec: Int = 35,
+    val audioUrl: String = "",
+    val voiceText: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -44,7 +46,9 @@ data class MakeCallCommand(
     @SerializedName("phoneNumber") val phoneNumber: String? = null,
     @SerializedName("simSlot") val simSlot: Int? = null, // 0 = SIM 1, 1 = SIM 2, null/-1 = Auto
     @SerializedName("maxRetries") val maxRetries: Int? = null,
-    @SerializedName("timeoutSec") val timeoutSec: Int? = null
+    @SerializedName("timeoutSec") val timeoutSec: Int? = null,
+    @SerializedName("audioUrl") val audioUrl: String? = null,
+    @SerializedName("voiceText") val voiceText: String? = null
 )
 
 data class CancelCallCommand(

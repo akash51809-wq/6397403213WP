@@ -564,7 +564,34 @@ async function handleVoiceApiSend(req, res) {
 router.get(['/api/voice/send', '/api/voice/call'], handleVoiceApiSend);
 router.post(['/api/voice/send', '/api/voice/call'], handleVoiceApiSend);
 
-// 8. Android Call Status Webhook (HTTP fallback)
+// 8. Android Device Audio Fetch (authenticated via device apiKey / x-api-key)
+router.get('/api/voice/audio/:fileName', async (req, res) => {
+  try {
+    const rawApiKey = req.headers['x-api-key'] || req.query.apiKey || '';
+    const apiKey = String(rawApiKey).trim();
+    const expectedKey = String(smsDb.getSetting('api_key') || '').trim();
+    const dev = apiKey ? smsDb.getDeviceByToken(apiKey) : null;
+    if (!apiKey || (apiKey !== expectedKey && !dev)) {
+      return res.status(401).json({ success: false, message: 'Unauthorized' });
+    }
+
+    const safeName = path.basename(String(req.params.fileName || '').trim());
+    if (!safeName || safeName.includes('..')) {
+      return res.status(400).json({ success: false, message: 'Invalid audio file name.' });
+    }
+
+    const media = await mediaStorage.getMedia(safeName);
+    if (!media.found || !media.filePath) {
+      return res.status(404).json({ success: false, message: 'Audio file not found.' });
+    }
+    res.setHeader('Content-Type', media.mimetype || 'audio/mpeg');
+    return res.sendFile(media.filePath);
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// 9. Android Call Status Webhook (HTTP fallback)
 router.post('/api/calls/status', (req, res) => {
   try {
     const rawApiKey = req.headers['x-api-key'] || req.body?.apiKey || '';
