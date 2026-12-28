@@ -180,11 +180,11 @@ async function syncFromPostgres() {
     if (msgRes?.rows?.length > 0) {
       const stmt = db.prepare(`
         INSERT OR IGNORE INTO sms_messages (
-          id, device_id, sender, message, sim_slot, received_at, received_timestamp, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          id, device_id, sender, message, sim_slot, received_at, received_timestamp, created_at, owner_user_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const m of msgRes.rows) {
-        stmt.run(m.id, m.device_id, m.sender, m.message, m.sim_slot, m.received_at, m.received_timestamp, m.created_at);
+        stmt.run(m.id, m.device_id, m.sender, m.message, m.sim_slot, m.received_at, m.received_timestamp, m.created_at, m.owner_user_id || 'ADMIN');
       }
       console.log(`[SMS Gateway] Restored ${msgRes.rows.length} messages from PostgreSQL`);
     }
@@ -317,7 +317,7 @@ function upsertDevice(dev) {
       sim_settings_json = CASE WHEN ? = 1 THEN excluded.sim_settings_json ELSE devices.sim_settings_json END,
       is_online = 1,
       last_seen_at = excluded.last_seen_at,
-      owner_user_id = CASE WHEN devices.owner_user_id IS NULL OR devices.owner_user_id = 'ADMIN' THEN excluded.owner_user_id ELSE devices.owner_user_id END,
+      owner_user_id = excluded.owner_user_id,
       device_token = CASE WHEN excluded.device_token != '' THEN excluded.device_token ELSE devices.device_token END
   `);
 
@@ -351,7 +351,7 @@ function upsertDevice(dev) {
           sim_settings_json = CASE WHEN $10 = 1 THEN EXCLUDED.sim_settings_json ELSE sms_devices.sim_settings_json END,
           is_online = 1,
           last_seen_at = EXCLUDED.last_seen_at,
-          owner_user_id = CASE WHEN sms_devices.owner_user_id IS NULL OR sms_devices.owner_user_id = 'ADMIN' THEN EXCLUDED.owner_user_id ELSE sms_devices.owner_user_id END,
+          owner_user_id = EXCLUDED.owner_user_id,
           device_token = CASE WHEN EXCLUDED.device_token IS NOT NULL AND EXCLUDED.device_token != '' THEN EXCLUDED.device_token ELSE sms_devices.device_token END
       `, [
         dev.deviceId,
@@ -482,8 +482,16 @@ function getAllDevices(ownerUserId = null) {
 }
 
 // SMS Messages Helpers
-function isDuplicateSms(sender, message, timestampWindow = 60000) {
+function isDuplicateSms(sender, message, timestampWindow = 60000, ownerUserId = null) {
   const threshold = Date.now() - timestampWindow;
+  if (ownerUserId) {
+    const row = db.prepare(`
+      SELECT id FROM sms_messages 
+      WHERE sender = ? AND message = ? AND owner_user_id = ? AND created_at >= ?
+      LIMIT 1
+    `).get(sender, message, ownerUserId, threshold);
+    return !!row;
+  }
   const row = db.prepare(`
     SELECT id FROM sms_messages 
     WHERE sender = ? AND message = ? AND created_at >= ?

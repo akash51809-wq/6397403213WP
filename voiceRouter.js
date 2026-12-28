@@ -33,9 +33,10 @@ async function resolveVoiceUser(req) {
 }
 
 function getEligibleCallSocket(ownerUserId, isAdmin, preferredDeviceId = '', requestedSimSlot = 0) {
+  const targetOwner = isAdmin ? 'ADMIN' : ownerUserId;
   const sockets = Array.from(smsRouter.phoneSockets.values()).filter(ws => {
     if (ws.readyState !== WebSocket.OPEN) return false;
-    return isAdmin || ws.ownerUserId === ownerUserId;
+    return ws.ownerUserId === targetOwner;
   });
 
   if (preferredDeviceId) {
@@ -713,8 +714,8 @@ function flushPendingCallsForDevice(deviceId, ws) {
     const s = dev?.simSettings || {};
     if (s.callingEnabled === false || Number(s.callSimPreference) === -2) return 0;
 
-    const ownerFilter = ws.ownerUserId === 'ADMIN' ? '' : 'AND owner_user_id = ?';
-    const params = ws.ownerUserId === 'ADMIN' ? [] : [ws.ownerUserId];
+    const ownerFilter = 'AND owner_user_id = ?';
+    const params = [ws.ownerUserId || 'ADMIN'];
     const pending = voiceDb.db.prepare(`
       SELECT * FROM voice_calls
       WHERE status = 'QUEUED' ${ownerFilter}

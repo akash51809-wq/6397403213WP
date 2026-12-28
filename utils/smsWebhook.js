@@ -69,9 +69,11 @@ async function sendWebhookHttpRequest(fullUrl) {
 
 async function processIncomingSmsWebhook(smsRecord) {
   const device = db.getDevice(smsRecord.deviceId);
-  const targetUrl = (device?.webhook_url || db.getSetting('default_webhook_url') || '').trim();
-  const whitelist = (device?.sender_whitelist || db.getSetting('default_sender_whitelist') || '').trim();
-  const apiKey = db.getSetting('api_key', '');
+  const owner = smsRecord.ownerUserId || device?.owner_user_id || 'ADMIN';
+  const isOwnerAdmin = String(owner).toUpperCase() === 'ADMIN';
+  const targetUrl = (device?.webhook_url || (isOwnerAdmin ? db.getSetting('default_webhook_url') : '') || '').trim();
+  const whitelist = (device?.sender_whitelist || (isOwnerAdmin ? db.getSetting('default_sender_whitelist') : '') || '').trim();
+  const apiKey = isOwnerAdmin ? db.getSetting('api_key', '') : (device?.device_token || '');
 
   if (!isSenderAllowed(smsRecord.sender, whitelist)) {
     return {
@@ -86,7 +88,8 @@ async function processIncomingSmsWebhook(smsRecord) {
       deviceId: smsRecord.deviceId,
       targetUrl: '',
       status: 'FAILED',
-      errorMessage: 'No webhook URL configured (Device or Global).'
+      errorMessage: 'No webhook URL configured (Device or Global).',
+      ownerUserId: owner
     });
     return { action: 'NO_WEBHOOK_URL' };
   }

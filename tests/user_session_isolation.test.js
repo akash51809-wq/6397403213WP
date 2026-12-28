@@ -250,3 +250,88 @@ test('9. index.js: Admin API calls never hijack regular user sessions when admin
         'dispatchQueuedApiMessage must NEVER iterate regular user sessions.entries() for Admin'
     );
 });
+
+// ─── Test 10: findOrLoadSession strict isolation (no Admin->User or User->User fallback) ─────
+test('10. userSessions.js: findOrLoadSession strictly isolates Admin and regular User sessions', async (t) => {
+    const { sessions, findOrLoadSession } = require('../userSessions');
+    const fakeUserSocket = { user: { id: '918840457632:1@s.whatsapp.net' }, ws: { readyState: 1, isOpen: true } };
+    sessions.set('user_8840457632', {
+        status: 'connected',
+        socket: fakeUserSocket,
+        connectedNumber: '918840457632'
+    });
+
+    try {
+        // Admin calling findOrLoadSession('admin') when admin is disconnected must NEVER return user_8840457632
+        const adminRes = await findOrLoadSession('admin', { userId: 'ADMIN', role: 'admin' });
+        assert.notEqual(adminRes?.userId, 'user_8840457632', 'Admin must never hijack regular user session');
+        assert.notEqual(adminRes?.session?.socket, fakeUserSocket, 'Admin must never receive regular user socket');
+
+        // Admin explicitly passing another user's phone must also NOT return user_8840457632
+        const adminCross = await findOrLoadSession('918840457632', { userId: 'ADMIN', role: 'admin' });
+        assert.equal(adminCross?.session?.socket || null, null, 'Admin must not send via another user session');
+
+        // Different user passing 8840457632 must get 403
+        await assert.rejects(
+            () => findOrLoadSession('918840457632', { userId: 'other_user_1', role: 'user', mobile: '919999999999' }),
+            (err) => err && err.statusCode === 403
+        );
+    } finally {
+        sessions.delete('user_8840457632');
+    }
+});
+
+// ─── Test 11: Mobile SMS strict Admin & User device/message isolation ─────
+test('11. smsRouter & smsDb: Admin and Users only see and send via their own connected SMS devices', async (t) => {
+    const http = require('node:http');
+    const express = require('express');
+    const WebSocket = require('ws');
+    const smsDb = require('../utils/smsDb');
+    const smsRouter = require('../smsRouter');
+
+    const devUserA = 'test_iso_userA_' + Date.now();
+    const sentToUserA = [];
+    const masterKey = smsDb.getSetting('api_key');
+
+    smsDb.upsertDevice({
+        deviceId: devUserA,
+        deviceName: 'User A Phone',
+        simCards: [{ slotIndex: 0, carrierName: 'Jio' }],
+        simSettings: { incomingSim1: true, outgoingSim1: true, incomingSim2: true, outgoingSim2: true },
+        ownerUserId: 'user_A_iso',
+        deviceToken: 'dt_test_iso_userA_' + Date.now()
+    });
+
+    smsRouter.phoneSockets.set(devUserA, {
+        readyState: WebSocket.OPEN,
+        deviceId: devUserA,
+        ownerUserId: 'user_A_iso',
+        send: (payload) => sentToUserA.push(JSON.parse(payload))
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.use(smsRouter);
+    const server = http.createServer(app);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+        // 1. Admin has NO connected device -> Admin /api/sms/send MUST NOT use User A's device, and MUST return 400 NO_DEVICE_CONNECTED
+        const rAdmin = await fetch(`${baseUrl}/api/sms/send?apiKey=${encodeURIComponent(masterKey)}&recipient=9876543210&message=AdminTest`);
+        const bodyAdmin = await rAdmin.json();
+        assert.equal(rAdmin.status, 400);
+        assert.equal(bodyAdmin.code, 'NO_DEVICE_CONNECTED');
+        assert.equal(sentToUserA.length, 0, 'Admin SMS must NEVER be sent from User A phone');
+
+        // 2. isDuplicateSms is scoped by ownerUserId so identical messages to different owners are not suppressed
+        const sender = 'VM-TEST-' + Date.now();
+        smsDb.saveIncomingSms({ deviceId: devUserA, sender, message: 'OTP 1234', simSlot: 0, ownerUserId: 'user_A_iso' });
+        assert.equal(smsDb.isDuplicateSms(sender, 'OTP 1234', 60000, 'user_A_iso'), true);
+        assert.equal(smsDb.isDuplicateSms(sender, 'OTP 1234', 60000, 'user_B_iso'), false);
+    } finally {
+        smsRouter.phoneSockets.delete(devUserA);
+        try { smsDb.deleteDevice(devUserA); } catch (e) {}
+        server.close();
+    }
+});

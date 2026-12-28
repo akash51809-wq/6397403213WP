@@ -680,14 +680,7 @@ async function findOrLoadSession(sessionParam, caller = null) {
     const adminPhone10 = String(adminPhone || '').replace(/\D/g, '').slice(-10);
 
     // 1. SECURITY CHECK: Non-admin users cannot access the Admin session
-    let isTargetingAdmin = cleanParam === 'admin' || cleanParam === 'admin_1' || cleanParam === 'slot_1' || cleanParam === 'slot1' || cleanParam === 'default' || cleanParam === '0' || cleanParam === '1' || (clean10 && clean10 === adminPhone10);
-    if (!isTargetingAdmin && isAdmin && clean10) {
-        // If clean10 does not match any other regular user in database, admin is targeting their own phone!
-        const otherUserDoc = await WhatsAppSession.findOne({ phone: { $regex: clean10 + '$' }, ownerUserId: { $ne: 'ADMIN' }, status: { $ne: 'logged_out' } }).catch(() => null);
-        if (!otherUserDoc) {
-            isTargetingAdmin = true;
-        }
-    }
+    let isTargetingAdmin = cleanParam === 'admin' || cleanParam === 'admin_1' || cleanParam === 'slot_1' || cleanParam === 'slot1' || cleanParam === 'default' || cleanParam === '0' || cleanParam === '1' || (clean10 && adminPhone10 && clean10 === adminPhone10);
     if (isTargetingAdmin && !isAdmin) {
         const err = new Error('केवल एडमिन को एडमिन व्हाट्सऐप सेशन का उपयोग करने की अनुमति है।');
         err.statusCode = 403;
@@ -729,21 +722,7 @@ async function findOrLoadSession(sessionParam, caller = null) {
                 }
             };
         }
-        // Fallback: check if adminPhone is connected in user sessions
-        const match = adminPhone ? getSessionByPhoneOrUserId(adminPhone) : null;
-        if (match?.session?.status === 'connected' && isSocketReady(match?.session?.socket)) {
-            global.__waAdminSocket = match.session.socket;
-            return {
-                userId: 'ADMIN',
-                isAdmin: true,
-                session: {
-                    socket: match.session.socket,
-                    status: 'connected',
-                    connectedNumber: match.session.connectedNumber || adminPhone
-                }
-            };
-        }
-        // Check any connected admin slot (admin_2, admin_3, admin_4)
+        // Check any connected admin slot (admin_2, admin_3, admin_4) — NEVER fall back to regular user sessions
         for (const aSlot of ['admin_2', 'admin_3', 'admin_4']) {
             const aS = sessions.get(aSlot);
             if (aS?.status === 'connected' && isSocketReady(aS?.socket)) {
@@ -754,37 +733,12 @@ async function findOrLoadSession(sessionParam, caller = null) {
                 };
             }
         }
-        if (CONFIG_ADMIN_DEFAULT_USER_ID) {
-            const userS = sessions.get(CONFIG_ADMIN_DEFAULT_USER_ID);
-            if (userS?.status === 'connected' && isSocketReady(userS?.socket)) {
-                global.__waAdminSocket = userS.socket;
-                return {
-                    userId: 'ADMIN',
-                    isAdmin: true,
-                    session: {
-                        socket: userS.socket,
-                        status: 'connected',
-                        connectedNumber: userS.connectedNumber || adminPhone
-                    }
-                };
-            }
-        }
 
-        // Fallback: check if ANY active connected session exists in sessions map
-        for (const [uId, uSess] of sessions.entries()) {
-            if (uSess?.status === 'connected' && isSocketReady(uSess?.socket)) {
-                return {
-                    userId: uId,
-                    isAdmin: true,
-                    session: uSess
-                };
-            }
-        }
-
-        // If an admin or any session is currently connecting or reconnecting, wait up to 3500ms
+        // If an admin slot is currently connecting or reconnecting, wait up to 3500ms
         let hasConnecting = false;
         if (global.__waAdminSocket && (global.__waAdminSocket.status === 'connecting' || global.__waAdminSocket.__waConnecting || global.__waAdminSocket.ws?.isConnecting || global.__waAdminSocket.ws?.readyState === 0)) hasConnecting = true;
-        for (const s of sessions.values()) {
+        for (const [uId, s] of sessions.entries()) {
+            if (!String(uId).startsWith('admin_')) continue;
             if (s?.status === 'connecting' || s?.status === 'reconnecting' || s?.socket?.__waConnecting || s?.socket?.ws?.isConnecting || s?.socket?.ws?.readyState === 0) {
                 hasConnecting = true;
                 break;
@@ -808,6 +762,7 @@ async function findOrLoadSession(sessionParam, caller = null) {
                     }
                 }
                 for (const [uId, uSess] of sessions.entries()) {
+                    if (!String(uId).startsWith('admin_')) continue;
                     if (uSess?.status === 'connected' && isSocketReady(uSess?.socket)) {
                         const wsState = uSess.socket.ws?.readyState;
                         if (isWsOpen(uSess.socket.ws) && (wsState === undefined || wsState === 1)) {
@@ -822,8 +777,8 @@ async function findOrLoadSession(sessionParam, caller = null) {
             userId: 'ADMIN',
             isAdmin: true,
             session: {
-                socket: global.__waAdminSocket || null,
-                status: 'connecting',
+                socket: null,
+                status: 'disconnected',
                 connectedNumber: adminPhone
             }
         };
@@ -876,79 +831,7 @@ async function findOrLoadSession(sessionParam, caller = null) {
         return null;
     }
 
-    // 4. For ADMIN managing other user sessions:
-    let match = getSessionByPhoneOrUserId(sessionParam);
-    if (match && match.session?.status === 'connected' && isSocketReady(match.session?.socket)) {
-        return match;
-    }
-    // If targeted session is connecting / reconnecting, wait up to 3500ms
-    if (match && (match.session?.status === 'connecting' || match.session?.status === 'reconnecting' || match.session?.socket?.__waConnecting || match.session?.socket?.ws?.isConnecting || match.session?.socket?.ws?.readyState === 0)) {
-        for (let wait = 0; wait < 7; wait++) {
-            await new Promise(r => setTimeout(r, 500));
-            match = getSessionByPhoneOrUserId(sessionParam);
-            if (match && match.session?.status === 'connected' && isSocketReady(match.session?.socket)) {
-                const wsState = match.session.socket.ws?.readyState;
-                if (isWsOpen(match.session.socket.ws) && (wsState === undefined || wsState === 1)) {
-                    return match;
-                }
-            }
-        }
-    }
-
-    const targetUserId = match?.userId || (callerUserId && isAdmin ? null : callerUserId);
-    if (targetUserId && String(targetUserId).trim().toUpperCase() !== 'ADMIN') {
-        let s = sessions.get(targetUserId);
-        if (s && s.status === 'connected' && s.socket) return { userId: targetUserId, session: s };
-        
-        if (s && s.status === 'connecting') {
-            for (let wait = 0; wait < 6; wait++) {
-                s = sessions.get(targetUserId);
-                if (s && s.status === 'connected' && s.socket) {
-                    return { userId: targetUserId, session: s };
-                }
-                await new Promise(r => setTimeout(r, 500));
-            }
-        }
-
-        const dbS = await WhatsAppSession.findOne({ 
-            $or: [{ ownerUserId: targetUserId }, { sessionId: `user-${targetUserId}` }],
-            status: { $ne: 'logged_out' } 
-        });
-        if (dbS) {
-            await startUserSession(targetUserId);
-            for (let wait = 0; wait < 6; wait++) {
-                s = sessions.get(targetUserId);
-                if (s && s.status === 'connected' && s.socket) {
-                    return { userId: targetUserId, session: s, dbSession: dbS };
-                }
-                await new Promise(r => setTimeout(r, 500));
-            }
-            if (s) return { userId: targetUserId, session: s, dbSession: dbS };
-        }
-    }
-
-    if (sessionParam && clean10.length === 10 && isAdmin) {
-        const dbS = await WhatsAppSession.findOne({
-            phone: { $regex: clean10 + '$' },
-            status: { $ne: 'logged_out' }
-        });
-        if (dbS && dbS.ownerUserId && String(dbS.ownerUserId).trim().toUpperCase() !== 'ADMIN') {
-            let s = sessions.get(dbS.ownerUserId);
-            if (!s || s.status !== 'connected') {
-                await startUserSession(dbS.ownerUserId);
-                for (let wait = 0; wait < 6; wait++) {
-                    s = sessions.get(dbS.ownerUserId);
-                    if (s && s.status === 'connected' && s.socket) {
-                        return { userId: dbS.ownerUserId, session: s, dbSession: dbS };
-                    }
-                    await new Promise(r => setTimeout(r, 500));
-                }
-            }
-            s = sessions.get(dbS.ownerUserId);
-            return { userId: dbS.ownerUserId, session: s, dbSession: dbS };
-        }
-    }
-
+    // 4. Strict isolation: Admin must NOT hijack or send via another user's WhatsApp session
     return null;
 }
 

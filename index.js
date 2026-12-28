@@ -1149,22 +1149,7 @@ function getActiveAdminSocket() {
             }
         }
 
-        const adminPhone = connectedNumber || global.__waAdminPhone || CONFIG_ADMIN_PHONE;
-        const match = adminPhone ? getSessionByPhoneOrUserId(adminPhone) : null;
-        if (match?.session?.status === 'connected' && isSocketOpen(match?.session?.socket)) {
-            global.__waAdminSocket = match.session.socket;
-            return match.session.socket;
-        }
-
-        if (CONFIG_ADMIN_DEFAULT_USER_ID) {
-            const userS = sessions?.get(CONFIG_ADMIN_DEFAULT_USER_ID);
-            if (userS?.status === 'connected' && isSocketOpen(userS?.socket)) {
-                global.__waAdminSocket = userS.socket;
-                return userS.socket;
-            }
-        }
-
-        // Fallback to ANY active connected admin slot session in sessions map (never mix with regular user sessions)
+        // Only check admin_* keys in sessions (never regular user sessions)
         if (sessions && sessions.size > 0) {
             for (const [key, sess] of sessions.entries()) {
                 if (String(key).startsWith('admin_') && sess?.status === 'connected' && isSocketOpen(sess?.socket)) {
@@ -4564,7 +4549,9 @@ async function handleSendText(req, res) {
         if (providedSession && targetSessionParam) {
             const directByTarget = getSessionByPhoneOrUserId(targetSessionParam);
             if (directByTarget?.session?.status === 'connected' && isSocketOpen(directByTarget.session?.socket)) {
-                const isOwn = isAdminAuthorized || String(directByTarget.userId) === String(caller?.userId);
+                const isOwn = isAdminAuthorized
+                    ? String(directByTarget.userId).startsWith('admin_')
+                    : String(directByTarget.userId) === String(caller?.userId);
                 if (isOwn) {
                     activeSocket = directByTarget.session.socket;
                     fromNumber = directByTarget.session.connectedNumber || directByTarget.userId;
@@ -4671,7 +4658,9 @@ async function handleSendText(req, res) {
                     if (targetSessionParam) {
                         const byTarget = getSessionByPhoneOrUserId(targetSessionParam);
                         if (byTarget?.session?.status === 'connected' && isSocketOpen(byTarget.session?.socket)) {
-                            const isOwn = isAdminAuthorized || String(byTarget.userId) === String(caller?.userId);
+                            const isOwn = isAdminAuthorized
+                                ? String(byTarget.userId).startsWith('admin_')
+                                : String(byTarget.userId) === String(caller?.userId);
                             if (isOwn) {
                                 activeSocket = byTarget.session.socket;
                                 fromNumber = byTarget.session.connectedNumber || byTarget.userId;

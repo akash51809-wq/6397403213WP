@@ -89,10 +89,10 @@ function initSmsWebSocket(server) {
               });
               console.log(`[SMS Gateway] Device registered: ${data.deviceName || deviceId} | SIMs: ${(data.simCards || []).length} | Battery: ${data.batteryLevel}% | Owner: ${authenticatedOwnerUserId}`);
 
-              // Auto-flush any offline queued SMS & Voice Calls for this device/owner
+              // Auto-flush any offline queued SMS & Voice Calls strictly for this owner & device
               try {
                 for (const item of outboxMessages) {
-                  if (item.status === 'QUEUED_OFFLINE' && (ws.ownerUserId === 'ADMIN' || item.ownerUserId === ws.ownerUserId) && (item.deviceId === 'default' || item.deviceId === deviceId)) {
+                  if (item.status === 'QUEUED_OFFLINE' && item.ownerUserId === ws.ownerUserId && (item.deviceId === 'default' || item.deviceId === deviceId)) {
                     const hwSlot = item.dispatchSim ? (item.dispatchSim - 1) : 0;
                     ws.send(JSON.stringify({
                       event: 'send_sms',
@@ -132,7 +132,7 @@ function initSmsWebSocket(server) {
                 if (Number(simSlot) === 1 && s.incomingSim2 === false) return;
               }
 
-              if (db.isDuplicateSms(sender, message, 60000)) {
+              if (db.isDuplicateSms(sender, message, 60000, authenticatedOwnerUserId || 'ADMIN')) {
                 console.log(`[SMS Gateway] Duplicate SMS skipped from ${sender}`);
                 return;
               }
@@ -254,7 +254,7 @@ function initSmsWebSocket(server) {
 router.get('/api/sms/status', authRequired, (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
-    const ownerUserId = isAdmin ? null : req.user.userId;
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
 
     const devices = db.getAllDevices(ownerUserId);
     const totalSms = db.getTotalSmsCount ? db.getTotalSmsCount(ownerUserId) : 0;
@@ -263,7 +263,7 @@ router.get('/api/sms/status', authRequired, (req, res) => {
     const failed = db.getTotalDeliveriesCount ? db.getTotalDeliveriesCount('FAILED', ownerUserId) : 0;
     const activeDevicesCount = Array.from(phoneSockets.values()).filter(ws => {
       if (ws.readyState !== WebSocket.OPEN) return false;
-      return isAdmin || ws.ownerUserId === req.user.userId;
+      return ws.ownerUserId === ownerUserId;
     }).length || devices.filter(d => d.is_online).length;
 
     res.json({
@@ -372,7 +372,7 @@ router.get('/api/sms/qr', authRequired, async (req, res) => {
 router.get('/api/sms/devices', authRequired, (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
-    const ownerUserId = isAdmin ? null : req.user.userId;
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
     const devices = db.getAllDevices(ownerUserId);
     res.json({ success: true, devices });
   } catch (err) {
@@ -445,11 +445,11 @@ router.post('/api/sms/devices/register', async (req, res) => {
 router.delete('/api/sms/devices/:deviceId', authRequired, (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
-    const ownerUserId = isAdmin ? null : req.user.userId;
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
     const { deviceId } = req.params;
 
     const liveWs = phoneSockets.get(deviceId);
-    if (liveWs && (isAdmin || liveWs.ownerUserId === req.user.userId)) {
+    if (liveWs && liveWs.ownerUserId === ownerUserId) {
       try { liveWs.close(1000, 'Device removed from dashboard'); } catch (e) {}
       phoneSockets.delete(deviceId);
     }
@@ -464,10 +464,16 @@ router.delete('/api/sms/devices/:deviceId', authRequired, (req, res) => {
   }
 });
 
-// 4. UPDATE DEVICE CONFIG
-router.post('/api/sms/devices/:deviceId/config', authRequired, adminRequired, (req, res) => {
+// 4. UPDATE DEVICE CONFIG (Strictly Owner-Scoped)
+router.post('/api/sms/devices/:deviceId/config', authRequired, (req, res) => {
   try {
     const { deviceId } = req.params;
+    const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
+    const existing = db.getDevice(deviceId);
+    if (!existing || existing.owner_user_id !== ownerUserId) {
+      return res.status(403).json({ success: false, message: 'Unauthorized: You can only configure your own device.' });
+    }
     const { webhookUrl, senderWhitelist } = req.body;
     db.updateDeviceConfig(deviceId, webhookUrl, senderWhitelist);
     res.json({ success: true, message: 'Device configuration updated successfully' });
@@ -525,7 +531,7 @@ router.get('/api/sms/messages', authRequired, (req, res) => {
     const deviceId = req.query.deviceId || '';
 
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
-    const ownerUserId = isAdmin ? (req.query.ownerUserId || null) : req.user.userId;
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
 
     const messages = db.getSmsList({ limit, offset, sender, deviceId, ownerUserId });
     res.json({ success: true, messages });
@@ -542,7 +548,7 @@ router.get('/api/sms/webhook-deliveries', authRequired, (req, res) => {
     const status = req.query.status || '';
 
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
-    const ownerUserId = isAdmin ? (req.query.ownerUserId || null) : req.user.userId;
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
 
     const deliveries = db.getRecentDeliveries({ limit, offset, status, ownerUserId });
     res.json({ success: true, deliveries });
@@ -610,12 +616,12 @@ router.post(['/inbox', '/api/inbox', '/api/sms/inbox', '/api/sms/incoming'], asy
       const senderStr = String(rawSender).trim();
       const messageStr = String(rawMessage).trim();
 
-      // Duplicate check within 60s
-      if (db.isDuplicateSms(senderStr, messageStr, 60000)) {
+      const ownerUserId = (authenticatedUser && authenticatedUser.userId) ? authenticatedUser.userId : 'ADMIN';
+
+      // Duplicate check within 60s (scoped strictly to ownerUserId)
+      if (db.isDuplicateSms(senderStr, messageStr, 60000, ownerUserId)) {
         continue;
       }
-
-      const ownerUserId = (authenticatedUser && authenticatedUser.userId) ? authenticatedUser.userId : 'ADMIN';
 
       const saved = db.saveIncomingSms({
         deviceId: devId,
@@ -823,12 +829,12 @@ async function handleSendSms(req, res) {
 
     const messageId = 'msg_' + Date.now();
     const isAdminUser = user.role === 'admin' || String(user.userId).toUpperCase() === 'ADMIN';
-    const ownerUserId = user.userId || 'ADMIN';
+    const ownerUserId = isAdminUser ? 'ADMIN' : (user.userId || '');
 
     // Tenant isolation + Per-device Outgoing SIM Routing
     const eligibleSockets = Array.from(phoneSockets.values()).filter(ws => {
       if (ws.readyState !== WebSocket.OPEN) return false;
-      return isAdminUser || ws.ownerUserId === ownerUserId;
+      return ws.ownerUserId === ownerUserId;
     });
 
     const getDeviceOutCaps = (devId) => {
@@ -848,7 +854,7 @@ async function handleSendSms(req, res) {
 
     if (deviceId) {
       const specificWs = phoneSockets.get(deviceId);
-      if (specificWs && specificWs.readyState === WebSocket.OPEN && (isAdminUser || specificWs.ownerUserId === ownerUserId)) {
+      if (specificWs && specificWs.readyState === WebSocket.OPEN && specificWs.ownerUserId === ownerUserId) {
         const caps = getDeviceOutCaps(deviceId);
         if (requestedSimSlot === 1 && !caps.allowSim1) {
           return res.status(400).json({
@@ -920,6 +926,15 @@ async function handleSendSms(req, res) {
       routedDeviceId = chosen.ws.deviceId;
     }
 
+    if (!targetSocket) {
+      return res.status(400).json({
+        success: false,
+        status: false,
+        code: 'NO_DEVICE_CONNECTED',
+        message: 'No connected mobile SMS device found for your account. कृपया पहले Mobile App से QR कोड स्कैन करके अपना डिवाइस कनेक्ट करें।'
+      });
+    }
+
     const outboxItem = {
       id: messageId,
       ownerUserId: ownerUserId,
@@ -933,24 +948,26 @@ async function handleSendSms(req, res) {
       createdAt: formatISTDate(Date.now())
     };
 
-    if (targetSocket) {
-      try {
-        targetSocket.send(JSON.stringify({
-          event: 'send_sms',
-          data: {
-            messageId: messageId,
-            phoneNumber: outboxItem.recipient,
-            message: outboxItem.message,
-            simSlot: routedHardwareSlot // Hardware slot: 0 for SIM 1, 1 for SIM 2
-          }
-        }));
-        outboxItem.status = 'DISPATCHED_TO_PHONE';
-        console.log(`[SMS Gateway] Dispatched SMS ${messageId} to connected Android phone (${outboxItem.deviceId}) via hardware slot ${routedHardwareSlot} (${routedSimDesc}) [Owner: ${ownerUserId}]`);
-      } catch (sendErr) {
-        console.warn('[SMS Gateway] Failed sending to phone socket:', sendErr.message);
-      }
-    } else {
-      outboxItem.status = 'QUEUED_OFFLINE';
+    try {
+      targetSocket.send(JSON.stringify({
+        event: 'send_sms',
+        data: {
+          messageId: messageId,
+          phoneNumber: outboxItem.recipient,
+          message: outboxItem.message,
+          simSlot: routedHardwareSlot // Hardware slot: 0 for SIM 1, 1 for SIM 2
+        }
+      }));
+      outboxItem.status = 'DISPATCHED_TO_PHONE';
+      console.log(`[SMS Gateway] Dispatched SMS ${messageId} to connected Android phone (${outboxItem.deviceId}) via hardware slot ${routedHardwareSlot} (${routedSimDesc}) [Owner: ${ownerUserId}]`);
+    } catch (sendErr) {
+      console.warn('[SMS Gateway] Failed sending to phone socket:', sendErr.message);
+      return res.status(500).json({
+        success: false,
+        status: false,
+        code: 'DEVICE_SEND_FAILED',
+        message: 'Failed to send SMS command to connected device: ' + sendErr.message
+      });
     }
 
     outboxMessages.unshift(outboxItem);
@@ -959,9 +976,7 @@ async function handleSendSms(req, res) {
     res.json({
       success: true,
       status: true,
-      message: outboxItem.status === 'DISPATCHED_TO_PHONE'
-        ? `SMS to ${recipient} dispatched via ${outboxItem.deviceId} · SIM ${routedHardwareSlot + 1} (${routedSimDesc}).`
-        : `SMS to ${recipient} queued (Gateway currently offline. Will dispatch when phone connects).`,
+      message: `SMS to ${recipient} dispatched via ${outboxItem.deviceId} · SIM ${routedHardwareSlot + 1} (${routedSimDesc}).`,
       messageId: messageId,
       recipient: recipient,
       simSlot: requestedSimSlot,
@@ -980,9 +995,8 @@ router.post(['/api/sms/send', '/send-sms', '/api/send-sms'], handleSendSms);
 
 router.get('/api/sms/outbox', authRequired, (req, res) => {
   const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
-  const filtered = isAdmin
-    ? outboxMessages
-    : outboxMessages.filter(m => m.ownerUserId === req.user.userId);
+  const targetOwner = isAdmin ? 'ADMIN' : req.user.userId;
+  const filtered = outboxMessages.filter(m => m.ownerUserId === targetOwner);
   res.json({ success: true, outbox: filtered });
 });
 
