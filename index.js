@@ -4275,16 +4275,6 @@ function dispatchQueuedApiMessage({
                             bgFromNumber = cand.user?.id ? String(cand.user.id).split(':')[0].replace(/\D/g, '') : fallbackPhone;
                             break;
                         }
-                        if (sessions && sessions.size > 0) {
-                            for (const [k, sess] of sessions.entries()) {
-                                if (sess?.status === 'connected' && isSocketOpen(sess?.socket)) {
-                                    bgSocket = sess.socket;
-                                    bgFromNumber = sess.connectedNumber || k;
-                                    break;
-                                }
-                            }
-                            if (bgSocket) break;
-                        }
                     } else if (callerUserId) {
                         const directSess = sessions?.get(callerUserId);
                         if (directSess?.status === 'connected' && isSocketOpen(directSess?.socket)) {
@@ -4567,7 +4557,7 @@ async function handleSendText(req, res) {
 
         // Session target resolution:
         // Prefer explicitly provided session. If empty and admin has a phone number, use caller.mobile, else 'admin'
-        const targetSessionParam = providedSession || (caller.role === 'admin' ? (caller.mobile || 'admin') : caller.userId);
+        const targetSessionParam = providedSession || (caller.role === 'admin' ? 'admin' : caller.userId);
         const isAdminAuthorized = isGlobalAdmin || String(user?.role || '').toLowerCase() === 'admin' || String(user?.userId || '').toUpperCase() === 'ADMIN';
 
         // Fast-path check BEFORE findOrLoadSession so another connecting slot (e.g. Slot 2 QR wait) never delays ready sockets
@@ -4627,24 +4617,14 @@ async function handleSendText(req, res) {
             }
         }
 
-        // Additional resilient fallbacks if activeSocket not yet found:
-        if (!activeSocket) {
+        // Additional resilient fallbacks ONLY for non-admin user's own session (Admin must NEVER hijack a user's scanned session)
+        if (!activeSocket && !isAdminAuthorized) {
             if (caller?.mobile) {
                 const matchMob = getSessionByPhoneOrUserId(caller.mobile);
-                if (matchMob?.session?.status === 'connected' && isSocketOpen(matchMob.session?.socket)) {
+                if (matchMob?.session?.status === 'connected' && isSocketOpen(matchMob.session?.socket) && String(matchMob.userId) === String(caller?.userId)) {
                     activeSocket = matchMob.session.socket;
                     fromNumber = matchMob.session.connectedNumber || caller.mobile;
                     activeSession10 = String(fromNumber).replace(/\D/g, '').slice(-10);
-                }
-            }
-            if (!activeSocket && isAdminAuthorized && sessions && sessions.size > 0) {
-                for (const [k, sess] of sessions.entries()) {
-                    if (sess?.status === 'connected' && isSocketOpen(sess?.socket)) {
-                        activeSocket = sess.socket;
-                        fromNumber = sess.connectedNumber || k;
-                        activeSession10 = String(fromNumber).replace(/\D/g, '').slice(-10);
-                        break;
-                    }
                 }
             }
         }
@@ -4678,17 +4658,6 @@ async function handleSendText(req, res) {
                             fromNumber = adminPhone;
                             activeSession10 = String(adminPhone).replace(/\D/g, '').slice(-10);
                             break;
-                        }
-                        if (sessions && sessions.size > 0) {
-                            for (const [k, sess] of sessions.entries()) {
-                                if (sess?.status === 'connected' && isSocketOpen(sess?.socket)) {
-                                    activeSocket = sess.socket;
-                                    fromNumber = sess.connectedNumber || k;
-                                    activeSession10 = String(fromNumber).replace(/\D/g, '').slice(-10);
-                                    break;
-                                }
-                            }
-                            if (activeSocket) break;
                         }
                     } else if (caller?.userId) {
                         const directUserSess = sessions?.get(caller.userId);

@@ -225,3 +225,28 @@ test('8. connection.update close: Reconnect uses setTimeout delay (not immediate
         'Logged out must trigger SessionAuth credential deletion'
     );
 });
+
+// ─── Test 9: Admin API calls NEVER fall back to regular user sessions Map ─────
+test('9. index.js: Admin API calls never hijack regular user sessions when admin WhatsApp is logged out', (t) => {
+    const handleSendSection = indexSrc.slice(
+        indexSrc.indexOf('async function handleSendText('),
+        indexSrc.indexOf('async function handleSendText(') + 12000
+    );
+    const dispatchQueuedSection = indexSrc.slice(
+        indexSrc.indexOf('function dispatchQueuedApiMessage('),
+        indexSrc.indexOf('async function handleSendText(')
+    );
+
+    assert.ok(
+        handleSendSection.includes("caller.role === 'admin' ? 'admin' : caller.userId"),
+        'Admin targetSessionParam must default to admin, never caller.mobile'
+    );
+    assert.ok(
+        !handleSendSection.includes('for (const [k, sess] of sessions.entries())'),
+        'handleSendText must NEVER iterate regular user sessions.entries() for Admin'
+    );
+    assert.ok(
+        !dispatchQueuedSection.includes('for (const [k, sess] of sessions.entries())'),
+        'dispatchQueuedApiMessage must NEVER iterate regular user sessions.entries() for Admin'
+    );
+});
