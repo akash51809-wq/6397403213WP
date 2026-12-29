@@ -1225,15 +1225,15 @@ const fs = require('fs');
 router.get(['/api/sms/version', '/api/sms/app-version'], (req, res) => {
   res.json({
     success: true,
-    versionCode: 5,
-    versionName: '2.2.0',
+    versionCode: 6,
+    versionName: '2.3.0',
     appName: 'ERS mobile SMS',
     apkUrl: '/download/ERS-SMS-Gateway.apk',
     downloadUrl: `${req.protocol}://${req.get('host')}/download/ERS-SMS-Gateway.apk`,
     minVersionCode: 1,
     mandatory: false,
     releaseDate: '2026-12-29',
-    releaseNotes: '• 1-Click SMS Permission Assistant & Direct App Settings\n• Instant QR Re-Scan Account Switch\n• Automatic In-App Update on App Launch\n• Calling Gateway & Multi-Device SIM Routing'
+    releaseNotes: '• New ERS MOBILE SMS App Icon & Logo\n• 1-Click SMS Permission Assistant & Direct App Settings\n• Instant QR Re-Scan Account Switch & Auto-Update'
   });
 });
 

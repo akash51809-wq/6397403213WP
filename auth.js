@@ -4376,16 +4376,55 @@ router.get('/api/settings/company', async (req, res) => {
   }
 });
 
+async function resizeBrandingImage(dataUrl, { maxWidth = 512, maxHeight = 512, format = 'png' } = {}) {
+  const str = String(dataUrl || '').trim();
+  if (!str || !str.startsWith('data:image/') || str.startsWith('data:image/svg+xml')) {
+    return str;
+  }
+  const match = str.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/);
+  if (!match) return str;
+  try {
+    const sharp = require('sharp');
+    const inputBuf = Buffer.from(match[1], 'base64');
+    let pipeline = sharp(inputBuf).rotate().resize({
+      width: maxWidth,
+      height: maxHeight,
+      fit: 'inside',
+      withoutEnlargement: true
+    });
+    let outBuf;
+    let outMime = 'image/png';
+    if (format === 'webp') {
+      outBuf = await pipeline.webp({ quality: 88 }).toBuffer();
+      outMime = 'image/webp';
+    } else {
+      outBuf = await pipeline.png({ compressionLevel: 8 }).toBuffer();
+      outMime = 'image/png';
+    }
+    return `data:${outMime};base64,${outBuf.toString('base64')}`;
+  } catch (e) {
+    console.warn('[BrandingResize] Fallback to original image:', e.message);
+    return str;
+  }
+}
+
 // 12. Admin: Update company branding & website settings
-router.post('/api/settings/company', express.json({ limit: '15mb' }), authRequired, adminRequired, async (req, res) => {
+router.post('/api/settings/company', express.json({ limit: '50mb' }), authRequired, adminRequired, async (req, res) => {
   try {
     const body = req.body || {};
+    const [faviconUrl, logoUrl, bannerUrl, roboticsBannerUrl] = await Promise.all([
+      body.faviconUrl !== undefined ? resizeBrandingImage(body.faviconUrl, { maxWidth: 128, maxHeight: 128, format: 'png' }) : Promise.resolve(''),
+      body.logoUrl !== undefined ? resizeBrandingImage(body.logoUrl, { maxWidth: 512, maxHeight: 256, format: 'png' }) : Promise.resolve(''),
+      body.bannerUrl !== undefined ? resizeBrandingImage(body.bannerUrl, { maxWidth: 1600, maxHeight: 700, format: 'webp' }) : Promise.resolve(''),
+      body.roboticsBannerUrl !== undefined ? resizeBrandingImage(body.roboticsBannerUrl, { maxWidth: 1600, maxHeight: 700, format: 'webp' }) : Promise.resolve('')
+    ]);
+
     const updated = {
       companyName: body.companyName !== undefined ? String(body.companyName).trim() : '',
-      faviconUrl: body.faviconUrl !== undefined ? String(body.faviconUrl).trim() : '',
-      logoUrl: body.logoUrl !== undefined ? String(body.logoUrl).trim() : '',
-      bannerUrl: body.bannerUrl !== undefined ? String(body.bannerUrl).trim() : '',
-      roboticsBannerUrl: body.roboticsBannerUrl !== undefined ? String(body.roboticsBannerUrl).trim() : '',
+      faviconUrl,
+      logoUrl,
+      bannerUrl,
+      roboticsBannerUrl,
       websiteTitle: body.websiteTitle !== undefined ? String(body.websiteTitle).trim() : '',
       websiteTagline: body.websiteTagline !== undefined ? String(body.websiteTagline).trim() : '',
       heroBadge: body.heroBadge !== undefined ? String(body.heroBadge).trim() : '',
@@ -4434,9 +4473,10 @@ router.post('/api/settings/company', express.json({ limit: '15mb' }), authRequir
 });
 
 // 12b. Admin: Upload / Remove Robotics Dashboard Center-Top Banner Image
-router.post('/api/admin/robotics/banner', express.json({ limit: '15mb' }), authRequired, adminRequired, async (req, res) => {
+router.post('/api/admin/robotics/banner', express.json({ limit: '50mb' }), authRequired, adminRequired, async (req, res) => {
   try {
-    const roboticsBannerUrl = req.body?.roboticsBannerUrl !== undefined ? String(req.body.roboticsBannerUrl).trim() : '';
+    const rawBanner = req.body?.roboticsBannerUrl !== undefined ? String(req.body.roboticsBannerUrl).trim() : '';
+    const roboticsBannerUrl = rawBanner ? await resizeBrandingImage(rawBanner, { maxWidth: 1600, maxHeight: 700, format: 'webp' }) : '';
     let existing = getCompanySettingsFile() || {};
     if (connection.readyState === 1) {
       const doc = await CompanySettings.findOne({ key: 'company' }).lean().catch(() => null);

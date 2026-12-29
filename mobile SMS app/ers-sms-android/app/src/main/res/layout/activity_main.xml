@@ -24,9 +24,9 @@
 
             <!-- App Logo Badge -->
             <ImageView
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:src="@mipmap/ic_launcher"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:src="@drawable/app_logo"
                 android:contentDescription="ERS Logo" />
 
             <LinearLayout

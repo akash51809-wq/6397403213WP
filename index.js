@@ -102,8 +102,8 @@ app.use((req, res, next) => {
 });
 
 // Standard secure limits: 1MB default JSON / Form limit (replaces 100MB open limit)
-app.use(express.json({ limit: '1mb' }));
-app.use(express.urlencoded({ limit: '1mb', extended: true }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Dedicated body parser for attachments (up to 15MB)
 const attachmentBodyParser = express.json({ limit: '15mb' });
