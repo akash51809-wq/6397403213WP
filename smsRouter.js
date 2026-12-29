@@ -1180,6 +1180,28 @@ router.get('/api/sms/reports', authRequired, async (req, res) => {
     const toDate = String(req.query.toDate || '').trim();
 
     const dateIst = db.getTodayDateIST();
+    // Backfill any in-memory outbox items for this owner into persistent storage if not yet saved
+    for (const m of outboxMessages) {
+      if (m.ownerUserId === targetOwner) {
+        try {
+          const existingRow = db.db.prepare('SELECT id FROM sms_outbox WHERE id = ?').get(String(m.id));
+          if (!existingRow) {
+            db.saveOutgoingSms({
+              id: m.id,
+              ownerUserId: targetOwner,
+              deviceId: m.deviceId || '',
+              deviceName: m.deviceName || m.deviceId || '',
+              recipient: m.recipient || '',
+              message: m.message || '',
+              simSlot: m.dispatchSim || m.simSlot || 1,
+              status: m.status || 'DISPATCHED_TO_PHONE',
+              error: m.error || ''
+            });
+          }
+        } catch (e) {}
+      }
+    }
+
     const reports = await db.getOutgoingSmsListAsync({ ownerUserId: targetOwner, limit, offset, recipient, simSlot, status, fromDate, toDate });
     const simCounters = db.getDailySimCounters(targetOwner, dateIst);
 
@@ -1231,6 +1253,65 @@ router.get(['/api/sms/download-apk', '/download/ERS-SMS-Gateway.apk'], (req, res
   }
 
   res.status(404).json({ success: false, message: 'ERS-SMS-Gateway.apk file not found on server.' });
+});
+
+// Send ERS SMS Gateway APK directly to user's WhatsApp via Admin WhatsApp session
+router.post('/api/sms/send-apk-whatsapp', authRequired, async (req, res) => {
+  try {
+    const rawMobile = String(req.body?.mobile || req.body?.number || req.body?.phone || '').replace(/\D/g, '');
+    const digits10 = rawMobile.slice(-10);
+    if (digits10.length !== 10 || !/^[6-9]\d{9}$/.test(digits10)) {
+      return res.status(400).json({
+        success: false,
+        message: 'कृपया सही 10 अंकों का WhatsApp मोबाइल नंबर दर्ज करें।'
+      });
+    }
+
+    const possiblePaths = [
+      path.join(__dirname, 'whatsapp-dashboard', 'public', 'downloads', 'ERS-SMS-Gateway.apk'),
+      path.join(__dirname, 'whatsapp-dashboard', 'dist', 'downloads', 'ERS-SMS-Gateway.apk'),
+      path.join(__dirname, 'mobile SMS app', 'ERS-SMS-Gateway.apk')
+    ];
+    let apkPathFound = null;
+    for (const p of possiblePaths) {
+      if (fs.existsSync(p)) {
+        apkPathFound = p;
+        break;
+      }
+    }
+    if (!apkPathFound) {
+      return res.status(404).json({ success: false, message: 'ERS-SMS-Gateway.apk file not found on server.' });
+    }
+
+    const indexMod = require('./index');
+    const adminSock = typeof indexMod.getActiveAdminSocket === 'function' ? indexMod.getActiveAdminSocket() : null;
+    if (!adminSock || !adminSock.user?.id) {
+      return res.status(503).json({
+        success: false,
+        message: 'Admin WhatsApp अभी कनेक्टेड नहीं है। कृपया Download APK बटन से सीधे डाउनलोड करें।'
+      });
+    }
+
+    const jid = `91${digits10}@s.whatsapp.net`;
+    const apkBuffer = fs.readFileSync(apkPathFound);
+    await adminSock.sendMessage(jid, {
+      document: apkBuffer,
+      mimetype: 'application/vnd.android.package-archive',
+      fileName: 'ERS-SMS-Gateway.apk',
+      caption: '📲 ERS mobile SMS Gateway APK (v2.2.0)\nइसे इंस्टॉल करके अपने डैशबोर्ड से QR कोड स्कैन करें।'
+    });
+
+    return res.json({
+      success: true,
+      message: `APK फ़ाइल WhatsApp नंबर ${digits10} पर सफलतापूर्वक भेज दी गई है!`
+    });
+  } catch (err) {
+    console.error('[SMS Send APK WhatsApp Error]:', err.message);
+    return res.status(500).json({
+      success: false,
+      message: 'WhatsApp पर APK भेजने में त्रुटि: ' + err.message
+    });
+  }
 });
 
 router.initSmsWebSocket = initSmsWebSocket;

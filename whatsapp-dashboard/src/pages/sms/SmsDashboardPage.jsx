@@ -9,6 +9,9 @@ export default function SmsDashboardPage() {
   const navigate = useNavigate()
 
   const [loading, setLoading] = useState(true)
+  const [apkModalOpen, setApkModalOpen] = useState(false)
+  const [apkMobile, setApkMobile] = useState('')
+  const [sendingApk, setSendingApk] = useState(false)
   const [stats, setStats] = useState({
     totalSms: 0,
     delivered: 0,
@@ -61,28 +64,6 @@ export default function SmsDashboardPage() {
           <p>Android phone SMS receiver &amp; real-time webhook automation hub</p>
         </div>
         <div className="actions" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <a
-            href="/download/ERS-SMS-Gateway.apk"
-            download="ERS-SMS-Gateway.apk"
-            className="apk-blink-btn-hero"
-            style={{
-              background: 'linear-gradient(135deg, #10b981 0%, #0284c7 100%)',
-              color: '#ffffff',
-              padding: '8px 16px',
-              borderRadius: 10,
-              fontWeight: 800,
-              fontSize: 13,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              textDecoration: 'none',
-              animation: 'apk-blink-glow 2s infinite ease-in-out',
-              boxShadow: '0 4px 16px rgba(16, 185, 129, 0.45)'
-            }}
-          >
-            <span className="apk-pulse-dot"></span>
-            <span>📲 Download APK (v1.0)</span>
-          </a>
           <button 
             type="button"
             className="btn" 
@@ -186,7 +167,7 @@ export default function SmsDashboardPage() {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#ffffff' }}>
-                  ERS SMS Gateway Android App (v1.0)
+                  ERS SMS Gateway Android App (v2.2.0)
                 </h3>
                 <span 
                   style={{
@@ -213,33 +194,60 @@ export default function SmsDashboardPage() {
             </div>
           </div>
 
-          <a
-            href="/download/ERS-SMS-Gateway.apk"
-            download="ERS-SMS-Gateway.apk"
-            className="apk-blink-action-btn"
-            style={{
-              background: 'linear-gradient(135deg, #10b981 0%, #0284c7 100%)',
-              color: '#ffffff',
-              padding: '11px 22px',
-              borderRadius: 12,
-              fontWeight: 800,
-              fontSize: 13.5,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 10,
-              textDecoration: 'none',
-              animation: 'apk-blink-glow 2.2s infinite ease-in-out',
-              boxShadow: '0 4px 20px rgba(16, 185, 129, 0.5)',
-              cursor: 'pointer',
-              flexShrink: 0
-            }}
-          >
-            <span style={{ fontSize: 20 }}>📥</span>
-            <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
-              <div style={{ fontWeight: 900 }}>Download APK</div>
-              <div style={{ fontSize: 11, opacity: 0.9, fontWeight: 600 }}>v1.0 (7.1 MB) • Direct Install</div>
-            </div>
-          </a>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setApkMobile('')
+                setApkModalOpen(true)
+              }}
+              style={{
+                background: 'linear-gradient(135deg, #25d366 0%, #128c7e 100%)',
+                color: '#ffffff',
+                padding: '11px 18px',
+                borderRadius: 12,
+                border: 'none',
+                fontWeight: 800,
+                fontSize: 13.5,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                cursor: 'pointer',
+                boxShadow: '0 4px 16px rgba(37, 211, 102, 0.35)'
+              }}
+            >
+              <span style={{ fontSize: 18 }}>💬</span>
+              <span>APK on WhatsApp</span>
+            </button>
+
+            <a
+              href="/download/ERS-SMS-Gateway.apk"
+              download="ERS-SMS-Gateway.apk"
+              className="apk-blink-action-btn"
+              style={{
+                background: 'linear-gradient(135deg, #10b981 0%, #0284c7 100%)',
+                color: '#ffffff',
+                padding: '11px 22px',
+                borderRadius: 12,
+                fontWeight: 800,
+                fontSize: 13.5,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 10,
+                textDecoration: 'none',
+                animation: 'apk-blink-glow 2.2s infinite ease-in-out',
+                boxShadow: '0 4px 20px rgba(16, 185, 129, 0.5)',
+                cursor: 'pointer',
+                flexShrink: 0
+              }}
+            >
+              <span style={{ fontSize: 20 }}>📥</span>
+              <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+                <div style={{ fontWeight: 900 }}>Download APK</div>
+                <div style={{ fontSize: 11, opacity: 0.9, fontWeight: 600 }}>v2.2.0 • Direct Install</div>
+              </div>
+            </a>
+          </div>
         </div>
       </div>
 
@@ -473,6 +481,109 @@ export default function SmsDashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* APK on WhatsApp Modal */}
+      {apkModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.6)',
+            backdropFilter: 'blur(4px)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 9999,
+            padding: 16
+          }}
+          onClick={() => !sendingApk && setApkModalOpen(false)}
+        >
+          <div
+            className="card"
+            style={{ width: '100%', maxWidth: 420, padding: 0, overflow: 'hidden' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="card-head">
+              <div>
+                <h3>💬 APK on WhatsApp</h3>
+                <p>Admin WhatsApp से सीधे अपने नंबर पर APK फ़ाइल पाएं</p>
+              </div>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '4px 10px' }}
+                onClick={() => !sendingApk && setApkModalOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <form
+              className="card-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+              onSubmit={async (e) => {
+                e.preventDefault()
+                const clean10 = apkMobile.replace(/\D/g, '').slice(-10)
+                if (clean10.length !== 10 || !/^[6-9]\d{9}$/.test(clean10)) {
+                  return notify('कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें।')
+                }
+                try {
+                  setSendingApk(true)
+                  const token = getToken()
+                  const res = await fetch('/api/sms/send-apk-whatsapp', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(token ? { Authorization: `Bearer ${token}` } : {})
+                    },
+                    body: JSON.stringify({ mobile: clean10 })
+                  }).then(r => r.json())
+                  if (res.success) {
+                    notify(res.message || 'APK WhatsApp पर भेज दी गई है!')
+                    setApkModalOpen(false)
+                  } else {
+                    notify(res.message || 'APK भेजने में त्रुटि')
+                  }
+                } catch (err) {
+                  notify('Error: ' + err.message)
+                } finally {
+                  setSendingApk(false)
+                }
+              }}
+            >
+              <div className="field">
+                <label>10-Digit WhatsApp Number *</label>
+                <input
+                  type="tel"
+                  className="input"
+                  maxLength={10}
+                  placeholder="e.g. 9876543210"
+                  value={apkMobile}
+                  onChange={e => setApkMobile(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                  autoFocus
+                  required
+                />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={sendingApk}
+                  onClick={() => setApkModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn primary"
+                  disabled={sendingApk}
+                  style={{ background: '#16a34a', borderColor: '#16a34a' }}
+                >
+                  {sendingApk ? 'Sending APK...' : 'Send APK on WhatsApp'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
