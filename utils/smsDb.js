@@ -205,6 +205,35 @@ async function syncFromPostgres() {
       }
       console.log(`[SMS Gateway] Restored ${msgRes.rows.length} messages from PostgreSQL`);
     }
+
+    // Sync outgoing SMS outbox (permanent reports & daily SIM counters across Render restarts)
+    try {
+      const outRes = await pgMod.query('SELECT * FROM sms_outbox ORDER BY created_at DESC LIMIT 1000');
+      if (outRes?.rows?.length > 0) {
+        const outStmt = db.prepare(`
+          INSERT OR IGNORE INTO sms_outbox (
+            id, owner_user_id, device_id, device_name, recipient, message, sim_slot, status, error_message, sent_date_ist, created_at_ist, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        for (const o of outRes.rows) {
+          outStmt.run(
+            o.id,
+            o.owner_user_id || 'ADMIN',
+            o.device_id || '',
+            o.device_name || '',
+            o.recipient || '',
+            o.message || '',
+            Number(o.sim_slot) || 1,
+            o.status || 'DISPATCHED_TO_PHONE',
+            o.error_message || '',
+            o.sent_date_ist || '',
+            o.created_at_ist || '',
+            Number(o.created_at) || Date.now()
+          );
+        }
+        console.log(`[SMS Gateway] Restored ${outRes.rows.length} outgoing SMS reports from PostgreSQL`);
+      }
+    } catch (outSyncErr) {}
   } catch (err) {
     console.warn('[SMS Gateway] PostgreSQL sync notice:', err.message);
   }
@@ -762,6 +791,35 @@ function saveOutgoingSms({ id, ownerUserId = 'ADMIN', deviceId = '', deviceName 
     createdAtIst,
     now
   );
+
+  // Dual-Write to PostgreSQL so sent reports & daily 100/SIM counters survive Render restarts
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      pgMod.query(`
+        INSERT INTO sms_outbox (
+          id, owner_user_id, device_id, device_name, recipient, message, sim_slot, status, error_message, sent_date_ist, created_at_ist, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        ON CONFLICT(id) DO UPDATE SET
+          status = EXCLUDED.status,
+          error_message = EXCLUDED.error_message
+      `, [
+        String(id),
+        String(ownerUserId || 'ADMIN'),
+        String(deviceId || ''),
+        String(deviceName || ''),
+        String(recipient || ''),
+        String(message || ''),
+        Number(simSlot) || 1,
+        String(status || 'DISPATCHED_TO_PHONE'),
+        String(error || ''),
+        sentDateIst,
+        createdAtIst,
+        now
+      ]).catch(() => {});
+    }
+  } catch (e) {}
+
   return {
     id: String(id),
     ownerUserId: String(ownerUserId || 'ADMIN'),
@@ -781,6 +839,12 @@ function updateOutgoingSmsStatus(id, status, error = '') {
   if (!id) return;
   db.prepare(`UPDATE sms_outbox SET status = ?, error_message = ? WHERE id = ?`)
     .run(String(status || 'SENT'), String(error || ''), String(id));
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      pgMod.query(`UPDATE sms_outbox SET status = $1, error_message = $2 WHERE id = $3`, [String(status || 'SENT'), String(error || ''), String(id)]).catch(() => {});
+    }
+  } catch (e) {}
 }
 
 function getDailySimSentCount(deviceId, simSlot, dateIst = getTodayDateIST()) {
@@ -794,7 +858,7 @@ function getDailySimSentCount(deviceId, simSlot, dateIst = getTodayDateIST()) {
 
 function getDailySimCounters(ownerUserId = 'ADMIN', dateIst = getTodayDateIST()) {
   const devices = getAllDevices(ownerUserId);
-  return devices.map(dev => {
+  const mapped = devices.map(dev => {
     const sim1Count = getDailySimSentCount(dev.device_id, 1, dateIst);
     const sim2Count = getDailySimSentCount(dev.device_id, 2, dateIst);
     const sim1Carrier = dev.simCards?.[0]?.carrierName || dev.simCards?.[0]?.displayName || 'SIM 1';
@@ -813,6 +877,20 @@ function getDailySimCounters(ownerUserId = 'ADMIN', dateIst = getTodayDateIST())
       sim2Remaining: Math.max(0, DAILY_SIM_SMS_LIMIT - sim2Count),
       totalToday: sim1Count + sim2Count
     };
+  });
+
+  // Deduplicate stale offline ghost devices (from earlier reinstalls/re-scans) that sent 0 SMS today
+  const seenNames = new Set();
+  const sorted = [...mapped].sort((a, b) => Number(b.isOnline) - Number(a.isOnline) || b.totalToday - a.totalToday);
+  return sorted.filter(d => {
+    const nameKey = String(d.deviceName || d.deviceId).trim().toLowerCase();
+    if (d.isOnline || d.totalToday > 0) {
+      seenNames.add(nameKey);
+      return true;
+    }
+    if (seenNames.has(nameKey)) return false;
+    seenNames.add(nameKey);
+    return true;
   });
 }
 

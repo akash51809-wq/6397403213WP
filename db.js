@@ -504,6 +504,24 @@ async function initTables(pool) {
     `CREATE INDEX IF NOT EXISTS idx_sms_devices_owner ON sms_devices("owner_user_id");`,
     `CREATE INDEX IF NOT EXISTS idx_sms_devices_token ON sms_devices("device_token");`,
 
+    // 17b. sms_outbox (Persistent outgoing SMS reports & daily 100/SIM counters)
+    `CREATE TABLE IF NOT EXISTS sms_outbox (
+      id VARCHAR(120) PRIMARY KEY,
+      "owner_user_id" VARCHAR(100) DEFAULT 'ADMIN',
+      "device_id" VARCHAR(120) DEFAULT '',
+      "device_name" VARCHAR(255) DEFAULT '',
+      "recipient" VARCHAR(64) DEFAULT '',
+      "message" TEXT DEFAULT '',
+      "sim_slot" INT DEFAULT 1,
+      "status" VARCHAR(64) DEFAULT 'DISPATCHED_TO_PHONE',
+      "error_message" TEXT DEFAULT '',
+      "sent_date_ist" VARCHAR(32) DEFAULT '',
+      "created_at_ist" VARCHAR(64) DEFAULT '',
+      "created_at" BIGINT
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_sms_outbox_owner ON sms_outbox("owner_user_id");`,
+    `CREATE INDEX IF NOT EXISTS idx_sms_outbox_sim_date ON sms_outbox("device_id", "sim_slot", "sent_date_ist");`,
+
     // Legacy contacts safe assignment to ADMIN to prevent cross-tenant hijacking
     `UPDATE contacts SET "ownerUserId" = 'ADMIN' WHERE "ownerUserId" IS NULL;`,
 
