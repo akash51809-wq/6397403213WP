@@ -150,7 +150,7 @@ export const Sidebar = React.memo(function Sidebar() {
       </button>
 
       {/* Brand Header - Logo Only */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '12px 14px', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', padding: '10px 12px', boxSizing: 'border-box', overflow: 'hidden' }}>
         <NavLink 
           to={isSmsActive ? "/sms/dashboard" : isVoiceActive ? "/voice/dashboard" : isPlanApiActive ? "/plans/dashboard" : isGstActive ? "/gst/dashboard" : isRoboticsActive ? "/robotics/dashboard" : "/dashboard"} 
           onClick={closeMobile} 
@@ -166,7 +166,9 @@ export const Sidebar = React.memo(function Sidebar() {
               }
             }}
             style={{ 
-              maxHeight: 44, 
+              maxHeight: 76,
+              width: '100%',
+              height: 'auto',
               maxWidth: '100%', 
               objectFit: 'contain', 
               display: 'block', 

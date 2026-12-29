@@ -71,9 +71,11 @@ class MainActivity : AppCompatActivity() {
         checkPermissions()
 
         val app = applicationContext as App
-        // 24x7 Always connect by default if configured
+        // 24x7 Always connect by default if configured (avoid redundant reconnect if already CONNECTED)
         if (app.preferences.isConfigured() && app.preferences.isServiceEnabled) {
-            GatewayForegroundService.startService(this)
+            if (app.socketManager.connectionState.value != SocketManager.ConnectionState.CONNECTED) {
+                GatewayForegroundService.startService(this)
+            }
         }
 
         // Automatic In-App Update Check on App Launch

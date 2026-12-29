@@ -1225,15 +1225,15 @@ const fs = require('fs');
 router.get(['/api/sms/version', '/api/sms/app-version'], (req, res) => {
   res.json({
     success: true,
-    versionCode: 6,
-    versionName: '2.3.0',
+    versionCode: 7,
+    versionName: '2.4.0',
     appName: 'ERS mobile SMS',
     apkUrl: '/download/ERS-SMS-Gateway.apk',
     downloadUrl: `${req.protocol}://${req.get('host')}/download/ERS-SMS-Gateway.apk`,
     minVersionCode: 1,
     mandatory: false,
     releaseDate: '2026-12-29',
-    releaseNotes: '• New ERS MOBILE SMS App Icon & Logo\n• 1-Click SMS Permission Assistant & Direct App Settings\n• Instant QR Re-Scan Account Switch & Auto-Update'
+    releaseNotes: '• New ERS MSG ZONE 3D Logo & Light Web-Panel Theme\n• Instant Connected Status (No repeated Connecting flash)\n• 1-Click SMS Permission Assistant & Auto-Update'
   });
 });
 
