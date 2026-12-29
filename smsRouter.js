@@ -413,7 +413,11 @@ router.get('/api/sms/devices', authRequired, (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
     const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
-    const devices = db.getAllDevices(ownerUserId);
+    const devices = db.getAllDevices(ownerUserId).map(d => {
+      const ws = phoneSockets.get(d.device_id);
+      const liveOnline = Boolean(ws && ws.readyState === WebSocket.OPEN && ws.ownerUserId === ownerUserId);
+      return { ...d, is_online: liveOnline ? 1 : 0 };
+    });
     res.json({ success: true, devices });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

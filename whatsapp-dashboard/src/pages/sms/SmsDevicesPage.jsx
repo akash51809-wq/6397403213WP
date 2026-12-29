@@ -219,16 +219,16 @@ export default function SmsDevicesPage() {
           </div>
         </div>
 
-        {/* Right Column: Paired Devices List */}
+        {/* Right Column: Connected Devices List */}
         <div className="card">
           <div className="card-head">
             <div>
               <h3>Paired Android Devices</h3>
-              <p>{devices.length} registered device(s)</p>
+              <p>{devices.filter(d => d.is_online).length} connected device(s)</p>
             </div>
           </div>
           <div className="card-body" style={{ padding: 0 }}>
-            {devices.length === 0 ? (
+            {devices.filter(d => d.is_online).length === 0 ? (
               <div className="empty">
                 <div style={{ fontSize: 36, marginBottom: 8 }}>📱</div>
                 <strong>Koi Device Connected Nahi Hai</strong>
@@ -248,7 +248,7 @@ export default function SmsDevicesPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {devices.map(dev => {
+                    {devices.filter(d => d.is_online).map(dev => {
                       const simSet = dev.simSettings || {}
                       const inLabel = simSet.autoForwardEnabled === false
                         ? { text: 'Forward OFF', tone: 'failed' }
@@ -269,11 +269,14 @@ export default function SmsDevicesPage() {
                           <td>
                             {simList.length > 0 ? (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                {simList.map((s, idx) => (
-                                  <span key={idx} className="badge" style={{ background: 'rgba(2,132,199,0.08)', color: '#0284c7', fontSize: 10 }}>
-                                    SIM {(s.slotIndex ?? idx) + 1}: {s.carrierName || s.displayName || 'Active'}
-                                  </span>
-                                ))}
+                                {simList.map((s, idx) => {
+                                  const simNum = s.phoneNumber || s.number || s.line1Number || ''
+                                  return (
+                                    <span key={idx} className="badge" style={{ background: 'rgba(2,132,199,0.08)', color: '#0284c7', fontSize: 10 }}>
+                                      SIM {(s.slotIndex ?? idx) + 1}: {s.carrierName || s.displayName || 'Active'}{simNum ? ` (${simNum})` : ''}
+                                    </span>
+                                  )
+                                })}
                               </div>
                             ) : (
                               <span className="badge" style={{ background: 'rgba(2,132,199,0.08)', color: '#0284c7' }}>
