@@ -67,6 +67,23 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_sms_sender ON sms_messages(sender);
     CREATE INDEX IF NOT EXISTS idx_delivery_status ON webhook_deliveries(status);
     CREATE INDEX IF NOT EXISTS idx_delivery_sms_id ON webhook_deliveries(sms_id);
+
+    CREATE TABLE IF NOT EXISTS sms_outbox (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT DEFAULT 'ADMIN',
+      device_id TEXT,
+      device_name TEXT DEFAULT '',
+      recipient TEXT,
+      message TEXT,
+      sim_slot INTEGER DEFAULT 1,
+      status TEXT DEFAULT 'DISPATCHED_TO_PHONE',
+      error_message TEXT DEFAULT '',
+      sent_date_ist TEXT,
+      created_at_ist TEXT,
+      created_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_outbox_owner ON sms_outbox(owner_user_id);
+    CREATE INDEX IF NOT EXISTS idx_outbox_sim_date ON sms_outbox(device_id, sim_slot, sent_date_ist);
   `);
 
   // Migration for tenant isolation, revocable device credentials, and per-device SIM settings
@@ -708,6 +725,121 @@ function getTotalDeliveriesCount(status = null, ownerUserId = null) {
   return row ? Number(row.count) : 0;
 }
 
+const DAILY_SIM_SMS_LIMIT = 100;
+
+function getTodayDateIST() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  } catch (e) {
+    return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+}
+
+function saveOutgoingSms({ id, ownerUserId = 'ADMIN', deviceId = '', deviceName = '', recipient = '', message = '', simSlot = 1, status = 'DISPATCHED_TO_PHONE', error = '' }) {
+  const now = Date.now();
+  const sentDateIst = getTodayDateIST();
+  const createdAtIst = formatISTDate(now);
+  db.prepare(`
+    INSERT OR REPLACE INTO sms_outbox (
+      id, owner_user_id, device_id, device_name, recipient, message, sim_slot, status, error_message, sent_date_ist, created_at_ist, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    String(id),
+    String(ownerUserId || 'ADMIN'),
+    String(deviceId || ''),
+    String(deviceName || ''),
+    String(recipient || ''),
+    String(message || ''),
+    Number(simSlot) || 1,
+    String(status || 'DISPATCHED_TO_PHONE'),
+    String(error || ''),
+    sentDateIst,
+    createdAtIst,
+    now
+  );
+  return {
+    id: String(id),
+    ownerUserId: String(ownerUserId || 'ADMIN'),
+    deviceId: String(deviceId || ''),
+    deviceName: String(deviceName || ''),
+    recipient: String(recipient || ''),
+    message: String(message || ''),
+    simSlot: Number(simSlot) || 1,
+    status: String(status || 'DISPATCHED_TO_PHONE'),
+    error: String(error || ''),
+    sentDateIst,
+    createdAt: createdAtIst
+  };
+}
+
+function updateOutgoingSmsStatus(id, status, error = '') {
+  if (!id) return;
+  db.prepare(`UPDATE sms_outbox SET status = ?, error_message = ? WHERE id = ?`)
+    .run(String(status || 'SENT'), String(error || ''), String(id));
+}
+
+function getDailySimSentCount(deviceId, simSlot, dateIst = getTodayDateIST()) {
+  if (!deviceId) return 0;
+  const row = db.prepare(`
+    SELECT COUNT(*) AS count FROM sms_outbox
+    WHERE device_id = ? AND sim_slot = ? AND sent_date_ist = ? AND status != 'FAILED'
+  `).get(String(deviceId), Number(simSlot) || 1, String(dateIst));
+  return row ? Number(row.count) : 0;
+}
+
+function getDailySimCounters(ownerUserId = 'ADMIN', dateIst = getTodayDateIST()) {
+  const devices = getAllDevices(ownerUserId);
+  return devices.map(dev => {
+    const sim1Count = getDailySimSentCount(dev.device_id, 1, dateIst);
+    const sim2Count = getDailySimSentCount(dev.device_id, 2, dateIst);
+    const sim1Carrier = dev.simCards?.[0]?.carrierName || dev.simCards?.[0]?.displayName || 'SIM 1';
+    const sim2Carrier = dev.simCards?.[1]?.carrierName || dev.simCards?.[1]?.displayName || 'SIM 2';
+    return {
+      deviceId: dev.device_id,
+      deviceName: dev.device_name || dev.device_id,
+      isOnline: Boolean(dev.is_online),
+      sim1Carrier,
+      sim1Count,
+      sim1Limit: DAILY_SIM_SMS_LIMIT,
+      sim1Remaining: Math.max(0, DAILY_SIM_SMS_LIMIT - sim1Count),
+      sim2Carrier,
+      sim2Count,
+      sim2Limit: DAILY_SIM_SMS_LIMIT,
+      sim2Remaining: Math.max(0, DAILY_SIM_SMS_LIMIT - sim2Count),
+      totalToday: sim1Count + sim2Count
+    };
+  });
+}
+
+function getOutgoingSmsList({ ownerUserId = 'ADMIN', limit = 200, offset = 0, recipient = '', simSlot = '', status = '' } = {}) {
+  let query = `SELECT * FROM sms_outbox WHERE 1=1`;
+  const params = [];
+  if (ownerUserId) {
+    query += ` AND owner_user_id = ?`;
+    params.push(ownerUserId);
+  }
+  if (recipient) {
+    query += ` AND recipient LIKE ?`;
+    params.push(`%${recipient}%`);
+  }
+  if (simSlot !== '' && simSlot !== 'all') {
+    query += ` AND sim_slot = ?`;
+    params.push(Number(simSlot));
+  }
+  if (status && status !== 'all') {
+    query += ` AND status = ?`;
+    params.push(status);
+  }
+  query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`;
+  params.push(limit, offset);
+  return db.prepare(query).all(...params);
+}
+
 module.exports = {
   db,
   initSchema,
@@ -737,5 +869,12 @@ module.exports = {
   getRecentDeliveries,
   getTotalDeliveriesCount,
   cleanupOldData,
-  syncFromPostgres
+  syncFromPostgres,
+  DAILY_SIM_SMS_LIMIT,
+  getTodayDateIST,
+  saveOutgoingSms,
+  updateOutgoingSmsStatus,
+  getDailySimSentCount,
+  getDailySimCounters,
+  getOutgoingSmsList
 };

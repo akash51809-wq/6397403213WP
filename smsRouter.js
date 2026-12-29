@@ -194,6 +194,9 @@ function initSmsWebSocket(server) {
                 item.status = data.status;
                 item.error = data.error || null;
               }
+              try {
+                db.updateOutgoingSmsStatus(data.messageId, data.status, data.error || '');
+              } catch (stErr) {}
             }
 
             // 3b. Calling Gateway live status callback from phone
@@ -905,6 +908,8 @@ async function handleSendSms(req, res) {
     let routedSimDesc = simSelectionDesc;
     let routedDeviceId = deviceId || 'default';
 
+    const DAILY_LIMIT = db.DAILY_SIM_SMS_LIMIT || 100;
+
     if (deviceId) {
       const specificWs = phoneSockets.get(deviceId);
       if (specificWs && specificWs.readyState === WebSocket.OPEN && specificWs.ownerUserId === ownerUserId) {
@@ -925,6 +930,24 @@ async function handleSendSms(req, res) {
             message: `Device "${caps.deviceName}" ke Mobile App me SIM 2 Outgoing SMS band (OFF) hai.`
           });
         }
+        const sim1Used = db.getDailySimSentCount(deviceId, 1);
+        const sim2Used = db.getDailySimSentCount(deviceId, 2);
+        if (requestedSimSlot === 1 && sim1Used >= DAILY_LIMIT) {
+          return res.status(429).json({
+            success: false,
+            status: false,
+            code: 'DAILY_SMS_LIMIT_EXCEEDED',
+            message: `daily SMS limit exceeded (Device "${caps.deviceName}" SIM 1: ${sim1Used}/${DAILY_LIMIT} today).`
+          });
+        }
+        if (requestedSimSlot === 2 && sim2Used >= DAILY_LIMIT) {
+          return res.status(429).json({
+            success: false,
+            status: false,
+            code: 'DAILY_SMS_LIMIT_EXCEEDED',
+            message: `daily SMS limit exceeded (Device "${caps.deviceName}" SIM 2: ${sim2Used}/${DAILY_LIMIT} today).`
+          });
+        }
         if (requestedSimSlot === 0) {
           if (!caps.allowSim1 && !caps.allowSim2) {
             return res.status(400).json({
@@ -934,12 +957,26 @@ async function handleSendSms(req, res) {
               message: `Device "${caps.deviceName}" ke Mobile App me Outgoing SMS band (OFF) hai.`
             });
           }
-          if (caps.allowSim1 && !caps.allowSim2) {
+          const sim1Avail = caps.allowSim1 && sim1Used < DAILY_LIMIT;
+          const sim2Avail = caps.allowSim2 && sim2Used < DAILY_LIMIT;
+          if (!sim1Avail && !sim2Avail) {
+            return res.status(429).json({
+              success: false,
+              status: false,
+              code: 'DAILY_SMS_LIMIT_EXCEEDED',
+              message: `daily SMS limit exceeded (Device "${caps.deviceName}": ${DAILY_LIMIT} SMS/day per SIM limit reached).`
+            });
+          }
+          if (sim1Avail && !sim2Avail) {
             routedHardwareSlot = 0;
             routedSimDesc = 'SIM 1 (Device Allowed)';
-          } else if (!caps.allowSim1 && caps.allowSim2) {
+          } else if (!sim1Avail && sim2Avail) {
             routedHardwareSlot = 1;
             routedSimDesc = 'SIM 2 (Device Allowed)';
+          } else {
+            // Both available: respect round-robin
+            if (routedHardwareSlot === 0 && !sim1Avail) routedHardwareSlot = 1;
+            if (routedHardwareSlot === 1 && !sim2Avail) routedHardwareSlot = 0;
           }
         }
         targetSocket = specificWs;
@@ -971,8 +1008,19 @@ async function handleSendSms(req, res) {
         });
       }
 
-      const chosen = routes[roundRobinRouteIndex % routes.length];
-      roundRobinRouteIndex = (roundRobinRouteIndex + 1) % routes.length;
+      // Filter out SIMs that have already reached today's 100 SMS daily limit
+      const availableRoutes = routes.filter(r => db.getDailySimSentCount(r.ws.deviceId, r.slot + 1) < DAILY_LIMIT);
+      if (availableRoutes.length === 0) {
+        return res.status(429).json({
+          success: false,
+          status: false,
+          code: 'DAILY_SMS_LIMIT_EXCEEDED',
+          message: `daily SMS limit exceeded (Every connected SIM has reached the ${DAILY_LIMIT} SMS/day limit. Counter resets at 12:00 AM).`
+        });
+      }
+
+      const chosen = availableRoutes[roundRobinRouteIndex % availableRoutes.length];
+      roundRobinRouteIndex = (roundRobinRouteIndex + 1) % availableRoutes.length;
       targetSocket = chosen.ws;
       routedHardwareSlot = chosen.slot;
       routedSimDesc = chosen.desc;
@@ -1026,6 +1074,22 @@ async function handleSendSms(req, res) {
     outboxMessages.unshift(outboxItem);
     if (outboxMessages.length > 200) outboxMessages.pop();
 
+    try {
+      const devInfo = db.getDevice(routedDeviceId);
+      db.saveOutgoingSms({
+        id: messageId,
+        ownerUserId,
+        deviceId: routedDeviceId,
+        deviceName: devInfo?.device_name || routedDeviceId,
+        recipient,
+        message,
+        simSlot: routedHardwareSlot + 1,
+        status: outboxItem.status
+      });
+    } catch (dbOutErr) {
+      console.warn('[SMS Gateway] saveOutgoingSms notice:', dbOutErr.message);
+    }
+
     res.json({
       success: true,
       status: true,
@@ -1046,8 +1110,47 @@ router.post(['/api/sms/send', '/send-sms', '/api/send-sms'], handleSendSms);
 router.get('/api/sms/outbox', authRequired, (req, res) => {
   const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
   const targetOwner = isAdmin ? 'ADMIN' : req.user.userId;
-  const filtered = outboxMessages.filter(m => m.ownerUserId === targetOwner);
-  res.json({ success: true, outbox: filtered });
+  const persisted = db.getOutgoingSmsList({ ownerUserId: targetOwner, limit: 200 });
+  const mapped = persisted.map(r => ({
+    id: r.id,
+    ownerUserId: r.owner_user_id,
+    recipient: r.recipient,
+    message: r.message,
+    simSlot: r.sim_slot,
+    dispatchSim: r.sim_slot,
+    deviceId: r.device_id,
+    deviceName: r.device_name,
+    status: r.status,
+    error: r.error_message || null,
+    createdAt: r.created_at_ist
+  }));
+  res.json({ success: true, outbox: mapped });
+});
+
+router.get('/api/sms/reports', authRequired, (req, res) => {
+  try {
+    const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
+    const targetOwner = isAdmin ? 'ADMIN' : req.user.userId;
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit || 200)));
+    const offset = Math.max(0, Number(req.query.offset || 0));
+    const recipient = String(req.query.recipient || '').trim();
+    const simSlot = req.query.simSlot !== undefined ? String(req.query.simSlot) : '';
+    const status = String(req.query.status || '').trim();
+
+    const dateIst = db.getTodayDateIST();
+    const reports = db.getOutgoingSmsList({ ownerUserId: targetOwner, limit, offset, recipient, simSlot, status });
+    const simCounters = db.getDailySimCounters(targetOwner, dateIst);
+
+    res.json({
+      success: true,
+      dateIst,
+      dailyLimitPerSim: db.DAILY_SIM_SMS_LIMIT || 100,
+      simCounters,
+      reports
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
 // Download ERS SMS Gateway Android APK

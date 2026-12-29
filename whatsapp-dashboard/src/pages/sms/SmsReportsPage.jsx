@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import * as XLSX from 'xlsx'
 import { useAuth } from '../../context/AuthContext'
+import { getToken } from '../../services/api'
 import '../../styles/reports.css'
 
 function parseDateInput(val) {
@@ -24,6 +25,9 @@ function parseDateInput(val) {
 export default function SmsReportsPage() {
   const { notify } = useAuth()
   const [messages, setMessages] = useState([])
+  const [simCounters, setSimCounters] = useState([])
+  const [dailyLimitPerSim, setDailyLimitPerSim] = useState(100)
+  const [dateIst, setDateIst] = useState('')
   const [loading, setLoading] = useState(true)
 
   // Filter States
@@ -45,9 +49,15 @@ export default function SmsReportsPage() {
   const loadData = async (isInitial = false) => {
     try {
       if (isInitial) setLoading(true)
-      const res = await fetch('/api/sms/messages?limit=1000').then(r => r.json())
+      const token = getToken()
+      const res = await fetch('/api/sms/reports?limit=1000', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      }).then(r => r.json())
       if (res.success) {
-        setMessages(res.messages || [])
+        setMessages(res.reports || [])
+        setSimCounters(res.simCounters || [])
+        setDailyLimitPerSim(res.dailyLimitPerSim || 100)
+        setDateIst(res.dateIst || '')
       }
     } catch (err) {
       if (isInitial) notify('SMS reports load error: ' + err.message)
@@ -80,14 +90,14 @@ export default function SmsReportsPage() {
     return messages.filter(m => {
       // 1. From Date
       if (fromDate) {
-        const mTime = new Date(m.received_at || m.created_at).getTime()
+        const mTime = m.created_at ? Number(m.created_at) : new Date(m.created_at_ist).getTime()
         const fDate = parseDateInput(fromDate)
         if (fDate && !isNaN(mTime) && mTime < fDate.getTime()) return false
       }
 
       // 2. To Date
       if (toDate) {
-        const mTime = new Date(m.received_at || m.created_at).getTime()
+        const mTime = m.created_at ? Number(m.created_at) : new Date(m.created_at_ist).getTime()
         const tDate = parseDateInput(toDate)
         if (tDate && !isNaN(mTime)) {
           tDate.setHours(23, 59, 59, 999)
@@ -95,27 +105,27 @@ export default function SmsReportsPage() {
         }
       }
 
-      // 3. Sender Filter
+      // 3. Recipient Filter
       if (senderFilter.trim()) {
         const q = senderFilter.toLowerCase().trim()
-        const s = String(m.sender || '').toLowerCase()
+        const s = String(m.recipient || '').toLowerCase()
         if (!s.includes(q)) return false
       }
 
-      // 4. SIM Slot Filter
+      // 4. SIM Slot Filter (1 or 2)
       if (simFilter !== 'all') {
         if (String(m.sim_slot) !== String(simFilter)) return false
       }
 
       // 5. Status Filter
       if (statusFilter !== 'all') {
-        const st = String(m.webhook_status || 'DELIVERED').toUpperCase()
+        const st = String(m.status || 'DISPATCHED_TO_PHONE').toUpperCase()
         if (statusFilter === 'DELIVERED') {
-          if (st !== 'DELIVERED') return false
-        } else if (statusFilter === 'PENDING' || statusFilter === 'RETRY') {
-          if (st !== 'RETRY_SCHEDULED' && st !== 'PENDING') return false
+          if (st !== 'DELIVERED' && st !== 'SENT' && st !== 'DISPATCHED_TO_PHONE') return false
+        } else if (statusFilter === 'PENDING') {
+          if (st !== 'QUEUED' && st !== 'QUEUED_OFFLINE' && st !== 'DISPATCHED_TO_PHONE') return false
         } else if (statusFilter === 'FAILED') {
-          if (st !== 'FAILED' && st !== 'SENDER_BLOCKED') return false
+          if (st !== 'FAILED') return false
         }
       }
 
@@ -166,13 +176,13 @@ export default function SmsReportsPage() {
     try {
       const exportData = filteredMessages.map((m, i) => ({
         'SL NO': i + 1,
-        'Sender ID': m.sender || 'Unknown',
-        'SIM Slot': m.sim_slot !== null && m.sim_slot !== undefined ? `SIM ${Number(m.sim_slot) + 1}` : 'SIM 1',
+        'Recipient': m.recipient || 'Unknown',
+        'Device': m.device_name || m.device_id || 'Android Gateway',
+        'SIM Slot': `SIM ${Number(m.sim_slot || 1)}`,
         'Message Text': m.message || '',
-        'Received At (IST)': formatDateTime(m.received_at || m.created_at),
-        'Webhook Status': m.webhook_status || 'DELIVERED',
-        'HTTP Code': m.webhook_response_code || 200,
-        'Device ID': m.device_id || 'Android Gateway'
+        'Sent At (IST)': m.created_at_ist || formatDateTime(m.created_at),
+        'Status': m.status || 'DISPATCHED_TO_PHONE',
+        'Error': m.error_message || ''
       }))
 
       const ws = XLSX.utils.json_to_sheet(exportData)
@@ -187,10 +197,10 @@ export default function SmsReportsPage() {
   }
 
   const getStatusBadge = (status) => {
-    const s = String(status || 'DELIVERED').toUpperCase()
-    if (s === 'DELIVERED') return <span className="badge delivered">Delivered</span>
-    if (s === 'RETRY_SCHEDULED' || s === 'PENDING') return <span className="badge pending">Retry Queue</span>
-    if (s === 'FAILED' || s === 'SENDER_BLOCKED') return <span className="badge failed">Failed</span>
+    const s = String(status || 'DISPATCHED_TO_PHONE').toUpperCase()
+    if (s === 'DELIVERED' || s === 'SENT') return <span className="badge delivered">{s === 'DELIVERED' ? 'Delivered' : 'Sent'}</span>
+    if (s === 'DISPATCHED_TO_PHONE' || s === 'QUEUED') return <span className="badge pending">Dispatched</span>
+    if (s === 'FAILED') return <span className="badge failed">Failed</span>
     return <span className="badge delivered">{s}</span>
   }
 
@@ -199,9 +209,9 @@ export default function SmsReportsPage() {
       {/* Hero Header */}
       <div className="hero">
         <div>
-          <span className="eyebrow">MOBILE SMS REPORTS</span>
-          <h1>SMS Delivery Reports</h1>
-          <p>Complete audit logs, incoming message records & webhook statuses</p>
+          <span className="eyebrow">OUTGOING SMS REPORTS &amp; DAILY SIM COUNTER</span>
+          <h1>Sent SMS Reports</h1>
+          <p>Panel aur API se bheje gaye sabhi SMS ka report aur har SIM ka daily counter (Daily 12:00 AM reset)</p>
         </div>
         <div className="actions">
           <button type="button" className="btn" onClick={() => loadData(true)}>
@@ -213,12 +223,73 @@ export default function SmsReportsPage() {
         </div>
       </div>
 
+      {/* Daily SIM Send Counter Card */}
+      <article className="card" style={{ marginBottom: 18 }}>
+        <div className="card-head">
+          <div>
+            <h3>📊 Daily SIM Send Counter {dateIst ? `(${dateIst})` : ''}</h3>
+            <p>Har connected mobile ke har SIM par daily maximum {dailyLimitPerSim} SMS limit hai (raat 12:00 baje automatic reset)</p>
+          </div>
+          <span className="badge success">🕛 Resets Daily 12:00 AM</span>
+        </div>
+        <div className="card-body">
+          {simCounters.length === 0 ? (
+            <div style={{ color: '#64748b', fontSize: 13 }}>
+              Abhi koi mobile device paired nahi hai. QR scan karne ke baad har SIM ka daily counter yahan dikhega.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
+              {simCounters.map(dev => {
+                const s1Pct = Math.min(100, Math.round((dev.sim1Count / dev.sim1Limit) * 100))
+                const s2Pct = Math.min(100, Math.round((dev.sim2Count / dev.sim2Limit) * 100))
+                return (
+                  <div key={dev.deviceId} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                      <strong style={{ fontSize: 14, color: '#0f172a' }}>📱 {dev.deviceName}</strong>
+                      <span className={`badge ${dev.isOnline ? 'delivered' : 'pending'}`} style={{ fontSize: 11 }}>
+                        {dev.isOnline ? 'Online' : 'Offline'}
+                      </span>
+                    </div>
+
+                    {/* SIM 1 */}
+                    <div style={{ marginBottom: 10 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                        <span style={{ fontWeight: 700, color: '#334155' }}>SIM 1 ({dev.sim1Carrier})</span>
+                        <span style={{ fontWeight: 800, color: dev.sim1Count >= dev.sim1Limit ? '#dc2626' : '#0284c7' }}>
+                          {dev.sim1Count} / {dev.sim1Limit} {dev.sim1Count >= dev.sim1Limit ? '· Limit Full' : ''}
+                        </span>
+                      </div>
+                      <div style={{ height: 7, background: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
+                        <div style={{ width: `${s1Pct}%`, height: '100%', background: dev.sim1Count >= dev.sim1Limit ? '#ef4444' : '#0284c7' }} />
+                      </div>
+                    </div>
+
+                    {/* SIM 2 */}
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                        <span style={{ fontWeight: 700, color: '#334155' }}>SIM 2 ({dev.sim2Carrier})</span>
+                        <span style={{ fontWeight: 800, color: dev.sim2Count >= dev.sim2Limit ? '#dc2626' : '#059669' }}>
+                          {dev.sim2Count} / {dev.sim2Limit} {dev.sim2Count >= dev.sim2Limit ? '· Limit Full' : ''}
+                        </span>
+                      </div>
+                      <div style={{ height: 7, background: '#e2e8f0', borderRadius: 99, overflow: 'hidden' }}>
+                        <div style={{ width: `${s2Pct}%`, height: '100%', background: dev.sim2Count >= dev.sim2Limit ? '#ef4444' : '#10b981' }} />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </article>
+
       {/* Filter Card */}
       <article className="card filter-card">
         <div className="card-head filter-head">
           <div>
-            <h3>Filter SMS Reports</h3>
-            <p>Filter incoming SMS logs by date, sender header, SIM slot, and webhook dispatch status.</p>
+            <h3>Filter Sent SMS Reports</h3>
+            <p>Panel ya API se bheje gaye SMS ko date, recipient mobile, SIM slot aur status se filter karein.</p>
           </div>
           <div className="filter-inline">
             <div className="filter-field inline-reset">
@@ -318,13 +389,13 @@ export default function SmsReportsPage() {
             </div>
           </div>
 
-          {/* Sender Header */}
+          {/* Recipient Number */}
           <div className="filter-field">
-            <label>SENDER ID / NUMBER</label>
+            <label>RECIPIENT MOBILE</label>
             <input
               className="input"
               type="text"
-              placeholder="e.g. HDFC, VK-OTP, 9876543210"
+              placeholder="e.g. 9876543210"
               value={senderFilter}
               onChange={e => {
                 setSenderFilter(e.target.value)
@@ -345,12 +416,12 @@ export default function SmsReportsPage() {
               }}
             >
               <option value="all">All SIM Slots</option>
-              <option value="0">SIM 1</option>
-              <option value="1">SIM 2</option>
+              <option value="1">SIM 1</option>
+              <option value="2">SIM 2</option>
             </select>
           </div>
 
-          {/* Webhook Status */}
+          {/* Delivery Status */}
           <div className="filter-field status-field">
             <label>STATUS</label>
             <select
@@ -362,8 +433,8 @@ export default function SmsReportsPage() {
               }}
             >
               <option value="all">All Statuses</option>
-              <option value="DELIVERED">Delivered (200 OK)</option>
-              <option value="RETRY">Retry Queue</option>
+              <option value="DELIVERED">Sent / Delivered</option>
+              <option value="PENDING">Dispatched</option>
               <option value="FAILED">Failed</option>
             </select>
           </div>
@@ -404,10 +475,11 @@ export default function SmsReportsPage() {
             <thead>
               <tr>
                 <th style={{ width: 60, textAlign: 'center' }}>SL NO</th>
-                <th style={{ width: 140 }}>SENDER</th>
+                <th style={{ width: 140 }}>RECIPIENT</th>
+                <th style={{ width: 140 }}>DEVICE</th>
                 <th style={{ width: 80, textAlign: 'center' }}>SIM</th>
                 <th>MESSAGE TEXT</th>
-                <th style={{ width: 160 }}>RECEIVED AT</th>
+                <th style={{ width: 160 }}>SENT AT (IST)</th>
                 <th style={{ width: 110 }}>STATUS</th>
                 <th style={{ width: 70, textAlign: 'center' }}>ACTION</th>
               </tr>
@@ -415,14 +487,14 @@ export default function SmsReportsPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
                     Loading SMS reports...
                   </td>
                 </tr>
               ) : paginatedMessages.length === 0 ? (
                 <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
-                    No matching SMS records found.
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                    No sent SMS records found yet.
                   </td>
                 </tr>
               ) : (
@@ -432,14 +504,17 @@ export default function SmsReportsPage() {
                       {(safeCurrentPage - 1) * effPageSize + idx + 1}
                     </td>
                     <td>
-                      <strong style={{ color: '#0f172a', fontSize: 13 }}>{m.sender || 'Unknown'}</strong>
+                      <strong style={{ color: '#0f172a', fontSize: 13 }}>{m.recipient || 'Unknown'}</strong>
+                    </td>
+                    <td style={{ fontSize: 12, color: '#475569' }}>
+                      {m.device_name || m.device_id || 'Android'}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <span className="badge" style={{ background: '#f1f5f9', color: '#475569', fontSize: 11 }}>
-                        SIM {Number(m.sim_slot || 0) + 1}
+                        SIM {Number(m.sim_slot || 1)}
                       </span>
                     </td>
-                    <td style={{ maxWidth: 360 }}>
+                    <td style={{ maxWidth: 340 }}>
                       <div 
                         style={{ 
                           whiteSpace: 'nowrap', 
@@ -454,10 +529,10 @@ export default function SmsReportsPage() {
                       </div>
                     </td>
                     <td style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap' }}>
-                      {formatDateTime(m.received_at || m.created_at)}
+                      {m.created_at_ist || formatDateTime(m.created_at)}
                     </td>
                     <td>
-                      {getStatusBadge(m.webhook_status)}
+                      {getStatusBadge(m.status)}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <button
@@ -525,23 +600,23 @@ export default function SmsReportsPage() {
               <div style={{ background: '#f8fafc', padding: 14, borderRadius: 10, border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <div>
-                    <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>SENDER</small>
-                    <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{selectedSms.sender}</div>
+                    <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>RECIPIENT</small>
+                    <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a' }}>{selectedSms.recipient}</div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>SIM SLOT</small>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>SIM {Number(selectedSms.sim_slot || 0) + 1}</div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>SIM {Number(selectedSms.sim_slot || 1)}</div>
                   </div>
                 </div>
 
                 <div style={{ marginBottom: 8 }}>
-                  <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>RECEIVED AT (IST)</small>
-                  <div style={{ fontSize: 13, color: '#1e293b' }}>{formatDateTime(selectedSms.received_at || selectedSms.created_at)}</div>
+                  <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>SENT AT (IST)</small>
+                  <div style={{ fontSize: 13, color: '#1e293b' }}>{selectedSms.created_at_ist || formatDateTime(selectedSms.created_at)}</div>
                 </div>
 
                 <div>
-                  <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>WEBHOOK STATUS</small>
-                  <div style={{ marginTop: 2 }}>{getStatusBadge(selectedSms.webhook_status)}</div>
+                  <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>DELIVERY STATUS</small>
+                  <div style={{ marginTop: 2 }}>{getStatusBadge(selectedSms.status)}</div>
                 </div>
               </div>
 

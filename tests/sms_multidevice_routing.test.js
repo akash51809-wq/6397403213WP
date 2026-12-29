@@ -105,7 +105,35 @@ describe('SMS Gateway Multi-Device & Per-SIM Routing Verification', () => {
       const bodySim1 = await rSim1.json();
       assert.strictEqual(rSim1.status, 400);
       assert.strictEqual(bodySim1.code, 'NO_OUTGOING_SIM_ENABLED');
+
+      // Enforce 100 SMS/day per SIM limit -> 101st SMS on testDev2 SIM 2 must return 429 DAILY_SMS_LIMIT_EXCEEDED
+      for (let i = 1; i < 100; i++) {
+        smsDb.saveOutgoingSms({
+          id: `limit_msg_${testDev2}_${i}`,
+          ownerUserId: 'ADMIN',
+          deviceId: testDev2,
+          deviceName: 'Test Phone 2',
+          recipient: '9876543210',
+          message: 'Limit Test',
+          simSlot: 2,
+          status: 'DISPATCHED_TO_PHONE'
+        });
+      }
+      assert.strictEqual(smsDb.getDailySimSentCount(testDev2, 2), 100);
+
+      const rLimit = await fetch(`${baseUrl}/api/sms/send?apiKey=${encodeURIComponent(masterKey)}&recipient=9876543210&message=OverLimit&simSlot=0`);
+      const bodyLimit = await rLimit.json();
+      assert.strictEqual(rLimit.status, 429);
+      assert.strictEqual(bodyLimit.code, 'DAILY_SMS_LIMIT_EXCEEDED');
+      assert.ok(String(bodyLimit.message).toLowerCase().includes('daily sms limit exceeded'));
+
+      const counters = smsDb.getDailySimCounters('ADMIN');
+      const dev2Counter = counters.find(c => c.deviceId === testDev2);
+      assert.ok(dev2Counter, 'Counter must include testDev2');
+      assert.strictEqual(dev2Counter.sim2Count, 100);
+      assert.strictEqual(dev2Counter.sim2Remaining, 0);
     } finally {
+      try { smsDb.db.prepare('DELETE FROM sms_outbox WHERE device_id = ?').run(testDev2); } catch (e) {}
       smsRouter.phoneSockets.delete(testDev1);
       smsRouter.phoneSockets.delete(testDev2);
       server.close();

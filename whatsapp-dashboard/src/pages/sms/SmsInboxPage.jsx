@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../../context/AuthContext'
+import { getToken } from '../../services/api'
 
 export default function SmsInboxPage() {
   const { notify } = useAuth()
@@ -14,7 +15,10 @@ export default function SmsInboxPage() {
       if (isInitial) setLoading(true)
       let url = '/api/sms/messages?limit=100'
       if (filterSender.trim()) url += `&sender=${encodeURIComponent(filterSender.trim())}`
-      const res = await fetch(url).then(r => r.json())
+      const token = getToken()
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      }).then(r => r.json())
       if (res.success) {
         setMessages(res.messages || [])
       }
