@@ -4,22 +4,49 @@ import { useAuth } from '../../context/AuthContext'
 import { getToken } from '../../services/api'
 import '../../styles/reports.css'
 
-function parseDateInput(val) {
-  if (!val) return null
+function getTodayDDMMYYYY() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    }).formatToParts(new Date());
+    const d = parts.find(p => p.type === 'day')?.value || '01';
+    const m = parts.find(p => p.type === 'month')?.value || '01';
+    const y = parts.find(p => p.type === 'year')?.value || '2026';
+    return `${d}-${m}-${y}`;
+  } catch {
+    const now = new Date();
+    return `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`;
+  }
+}
+
+function toIsoDateStr(val) {
+  if (!val) return ''
   const str = String(val).trim()
-  if (str.includes('-')) {
-    const p = str.split('-')
-    if (p[0].length === 2 && p[2]?.length === 4) {
-      return new Date(`${p[2]}-${p[1]}-${p[0]}`)
+  const sep = str.includes('-') ? '-' : (str.includes('/') ? '/' : '')
+  if (sep) {
+    const p = str.split(sep)
+    if (p.length === 3 && p[0].length === 2 && p[2].length === 4) {
+      return `${p[2]}-${p[1]}-${p[0]}`
     }
-  } else if (str.includes('/')) {
-    const p = str.split('/')
-    if (p[0].length === 2 && p[2]?.length === 4) {
-      return new Date(`${p[2]}-${p[1]}-${p[0]}`)
+    if (p.length === 3 && p[0].length === 4) {
+      return `${p[0]}-${p[1]}-${p[2]}`
     }
   }
-  const d = new Date(str)
-  return isNaN(d.getTime()) ? null : d
+  return ''
+}
+
+function parseDateInput(val) {
+  const iso = toIsoDateStr(val)
+  if (iso) {
+    const [y, m, d] = iso.split('-').map(Number)
+    if (y && m && d) return new Date(y, m - 1, d, 0, 0, 0, 0)
+  }
+  if (!val) return null
+  const dt = new Date(String(val).trim())
+  return isNaN(dt.getTime()) ? null : dt
 }
 
 export default function SmsReportsPage() {
@@ -30,10 +57,10 @@ export default function SmsReportsPage() {
   const [dateIst, setDateIst] = useState('')
   const [loading, setLoading] = useState(true)
 
-  // Filter States
+  // Filter States (default to current date in IST)
   const [pageSize, setPageSize] = useState('25')
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
+  const [fromDate, setFromDate] = useState(() => getTodayDDMMYYYY())
+  const [toDate, setToDate] = useState(() => getTodayDDMMYYYY())
   const [senderFilter, setSenderFilter] = useState('')
   const [simFilter, setSimFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -50,7 +77,12 @@ export default function SmsReportsPage() {
     try {
       if (isInitial) setLoading(true)
       const token = getToken()
-      const res = await fetch('/api/sms/reports?limit=1000', {
+      const qs = new URLSearchParams({ limit: '1000' })
+      const fIso = toIsoDateStr(fromDate)
+      const tIso = toIsoDateStr(toDate)
+      if (fIso) qs.set('fromDate', fIso)
+      if (tIso) qs.set('toDate', tIso)
+      const res = await fetch(`/api/sms/reports?${qs.toString()}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       }).then(r => r.json())
       if (res.success) {
@@ -70,13 +102,14 @@ export default function SmsReportsPage() {
     loadData(true)
     const timer = setInterval(() => loadData(false), 8000)
     return () => clearInterval(timer)
-  }, [])
+  }, [fromDate, toDate])
 
   // Reset Filters
   const resetFilters = () => {
+    const today = getTodayDDMMYYYY()
     setPageSize('25')
-    setFromDate('')
-    setToDate('')
+    setFromDate(today)
+    setToDate(today)
     setSenderFilter('')
     setSimFilter('all')
     setStatusFilter('all')

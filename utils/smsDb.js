@@ -894,7 +894,7 @@ function getDailySimCounters(ownerUserId = 'ADMIN', dateIst = getTodayDateIST())
   });
 }
 
-function getOutgoingSmsList({ ownerUserId = 'ADMIN', limit = 200, offset = 0, recipient = '', simSlot = '', status = '' } = {}) {
+function getOutgoingSmsList({ ownerUserId = 'ADMIN', limit = 200, offset = 0, recipient = '', simSlot = '', status = '', fromDate = '', toDate = '' } = {}) {
   let query = `SELECT * FROM sms_outbox WHERE 1=1`;
   const params = [];
   if (ownerUserId) {
@@ -913,9 +913,83 @@ function getOutgoingSmsList({ ownerUserId = 'ADMIN', limit = 200, offset = 0, re
     query += ` AND status = ?`;
     params.push(status);
   }
+  if (fromDate) {
+    query += ` AND sent_date_ist >= ?`;
+    params.push(fromDate);
+  }
+  if (toDate) {
+    query += ` AND sent_date_ist <= ?`;
+    params.push(toDate);
+  }
   query += ` ORDER BY created_at DESC LIMIT ? OFFSET ?`;
   params.push(limit, offset);
   return db.prepare(query).all(...params);
+}
+
+async function getOutgoingSmsListAsync({ ownerUserId = 'ADMIN', limit = 200, offset = 0, recipient = '', simSlot = '', status = '', fromDate = '', toDate = '' } = {}) {
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      let q = `SELECT * FROM sms_outbox WHERE 1=1`;
+      const params = [];
+      let idx = 1;
+      if (ownerUserId) {
+        q += ` AND owner_user_id = $${idx++}`;
+        params.push(ownerUserId);
+      }
+      if (recipient) {
+        q += ` AND recipient ILIKE $${idx++}`;
+        params.push(`%${recipient}%`);
+      }
+      if (simSlot !== '' && simSlot !== 'all') {
+        q += ` AND sim_slot = $${idx++}`;
+        params.push(Number(simSlot));
+      }
+      if (status && status !== 'all') {
+        q += ` AND status = $${idx++}`;
+        params.push(status);
+      }
+      if (fromDate) {
+        q += ` AND sent_date_ist >= $${idx++}`;
+        params.push(fromDate);
+      }
+      if (toDate) {
+        q += ` AND sent_date_ist <= $${idx++}`;
+        params.push(toDate);
+      }
+      q += ` ORDER BY created_at DESC LIMIT $${idx++} OFFSET $${idx++}`;
+      params.push(limit, offset);
+      const res = await pgMod.query(q, params);
+      if (res?.rows) {
+        // Also ensure local SQLite cache stays fresh
+        try {
+          const outStmt = db.prepare(`
+            INSERT OR IGNORE INTO sms_outbox (
+              id, owner_user_id, device_id, device_name, recipient, message, sim_slot, status, error_message, sent_date_ist, created_at_ist, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const o of res.rows) {
+            outStmt.run(
+              o.id,
+              o.owner_user_id || 'ADMIN',
+              o.device_id || '',
+              o.device_name || '',
+              o.recipient || '',
+              o.message || '',
+              Number(o.sim_slot) || 1,
+              o.status || 'DISPATCHED_TO_PHONE',
+              o.error_message || '',
+              o.sent_date_ist || '',
+              o.created_at_ist || '',
+              Number(o.created_at) || Date.now()
+            );
+          }
+        } catch (syncErr) {}
+        return res.rows;
+      }
+    }
+  } catch (e) {}
+  return getOutgoingSmsList({ ownerUserId, limit, offset, recipient, simSlot, status, fromDate, toDate });
 }
 
 module.exports = {
@@ -954,5 +1028,6 @@ module.exports = {
   updateOutgoingSmsStatus,
   getDailySimSentCount,
   getDailySimCounters,
-  getOutgoingSmsList
+  getOutgoingSmsList,
+  getOutgoingSmsListAsync
 };

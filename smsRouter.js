@@ -1167,7 +1167,7 @@ router.get('/api/sms/outbox', authRequired, (req, res) => {
   res.json({ success: true, outbox: mapped });
 });
 
-router.get('/api/sms/reports', authRequired, (req, res) => {
+router.get('/api/sms/reports', authRequired, async (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
     const targetOwner = isAdmin ? 'ADMIN' : req.user.userId;
@@ -1176,9 +1176,11 @@ router.get('/api/sms/reports', authRequired, (req, res) => {
     const recipient = String(req.query.recipient || '').trim();
     const simSlot = req.query.simSlot !== undefined ? String(req.query.simSlot) : '';
     const status = String(req.query.status || '').trim();
+    const fromDate = String(req.query.fromDate || '').trim();
+    const toDate = String(req.query.toDate || '').trim();
 
     const dateIst = db.getTodayDateIST();
-    const reports = db.getOutgoingSmsList({ ownerUserId: targetOwner, limit, offset, recipient, simSlot, status });
+    const reports = await db.getOutgoingSmsListAsync({ ownerUserId: targetOwner, limit, offset, recipient, simSlot, status, fromDate, toDate });
     const simCounters = db.getDailySimCounters(targetOwner, dateIst);
 
     res.json({
