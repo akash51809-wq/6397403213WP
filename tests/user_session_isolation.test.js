@@ -334,6 +334,11 @@ test('11. smsRouter & smsDb: Admin and Users only see and send via their own con
         const smsSrc = fs.readFileSync(path.join(__dirname, '../smsRouter.js'), 'utf8');
         assert.ok(smsSrc.includes('authenticateToken(token)'), 'resolveSmsUser must verify dashboard JWT via authenticateToken');
         assert.ok(smsSrc.includes('wa_login'), 'resolveSmsUser must support wa_login cookie for panel requests');
+
+        // 4. Signed SMS QR pairing token survives server restarts (stateless HMAC verification)
+        const signedTok = smsRouter.createPairingToken('9935413670');
+        assert.equal(smsRouter.verifyPairingToken(signedTok), '9935413670');
+        assert.equal(smsRouter.verifyPairingToken(signedTok + 'tampered'), null);
     } finally {
         smsRouter.phoneSockets.delete(devUserA);
         try { smsDb.deleteDevice(devUserA); } catch (e) {}

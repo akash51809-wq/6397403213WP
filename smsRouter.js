@@ -31,6 +31,40 @@ const outboxMessages = [];
 let roundRobinSimIndex = 0; // Legacy fallback toggle
 let roundRobinRouteIndex = 0; // Round-robin across eligible (device, SIM) routes
 
+function getPairingSecret() {
+  const rawKey = db.getSetting('api_key', '');
+  return String(process.env.JWT_SECRET || rawKey || 'ers_sms_pairing_fallback_secret').trim();
+}
+
+function createPairingToken(ownerUserId) {
+  const crypto = require('crypto');
+  const payload = Buffer.from(JSON.stringify({ u: String(ownerUserId), t: Date.now() })).toString('base64url');
+  const sig = crypto.createHmac('sha256', getPairingSecret()).update(payload).digest('base64url').slice(0, 24);
+  return `dtp_${payload}.${sig}`;
+}
+
+function verifyPairingToken(token) {
+  try {
+    if (!token || typeof token !== 'string' || !token.startsWith('dtp_')) return null;
+    const body = token.slice(4);
+    const dotIdx = body.lastIndexOf('.');
+    if (dotIdx <= 0) return null;
+    const payload = body.slice(0, dotIdx);
+    const sig = body.slice(dotIdx + 1);
+    const crypto = require('crypto');
+    const expectedSig = crypto.createHmac('sha256', getPairingSecret()).update(payload).digest('base64url').slice(0, 24);
+    if (sig.length !== expectedSig.length) return null;
+    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return null;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!parsed || !parsed.u) return null;
+    // Valid for 24 hours
+    if (parsed.t && (Date.now() - Number(parsed.t) > 24 * 60 * 60 * 1000)) return null;
+    return String(parsed.u);
+  } catch (e) {
+    return null;
+  }
+}
+
 /**
  * Initialize WebSocket server for ERS SMS Gateway Android App
  */
@@ -209,6 +243,10 @@ function initSmsWebSocket(server) {
         if (pendingPairingTokens.has(apiKey)) {
           return finishAuthorizedConnection(pendingPairingTokens.get(apiKey).ownerUserId || 'ADMIN');
         }
+        const signedOwner = verifyPairingToken(apiKey);
+        if (signedOwner) {
+          return finishAuthorizedConnection(signedOwner);
+        }
         // Only check PostgreSQL async if a PG pool is actually connected
         try {
           const pgMod = require('./db');
@@ -304,8 +342,7 @@ router.get('/api/sms/qr', authRequired, async (req, res) => {
       if (existingWithToken) {
         apiKey = existingWithToken.device_token;
       } else {
-        const crypto = require('crypto');
-        apiKey = 'dt_' + crypto.randomBytes(16).toString('hex');
+        apiKey = createPairingToken(req.user.userId);
         pendingPairingTokens.set(apiKey, {
           ownerUserId: req.user.userId,
           deviceLabel,
@@ -402,6 +439,12 @@ router.post('/api/sms/devices/register', async (req, res) => {
       } else if (pendingPairingTokens.has(apiKey)) {
         authorized = true;
         ownerUserId = pendingPairingTokens.get(apiKey).ownerUserId || 'ADMIN';
+      } else {
+        const signedOwner = verifyPairingToken(apiKey);
+        if (signedOwner) {
+          authorized = true;
+          ownerUserId = signedOwner;
+        }
       }
     }
 
@@ -1050,6 +1093,8 @@ router.get(['/api/sms/download-apk', '/download/ERS-SMS-Gateway.apk'], (req, res
 
 router.initSmsWebSocket = initSmsWebSocket;
 router.phoneSockets = phoneSockets;
+router.createPairingToken = createPairingToken;
+router.verifyPairingToken = verifyPairingToken;
 
 module.exports = router;
 
