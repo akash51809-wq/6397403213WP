@@ -94,9 +94,13 @@ export default function SmsWebhookPage() {
       <div className="hero">
         <div>
           <span className="eyebrow">API & AUTOMATION</span>
-          <h1>Webhook Integration</h1>
+          <h1>Webhook Integration (Optional)</h1>
           <p>Configure endpoint URLs to receive incoming SMS notifications instantly</p>
         </div>
+      </div>
+
+      <div style={{ marginBottom: 18, padding: '12px 16px', borderRadius: 12, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: 13, fontWeight: 600 }}>
+        ✅ <strong>Automatic Ready:</strong> Mobile App से QR स्कैन करते ही Outgoing SMS भेजना और Panel पर Incoming SMS देखना बिना किसी सेटिंग के अपने-आप शुरू हो जाता है। Webhook Integration केवल तभी भरें जब आपको अपनी बाहरी वेबसाइट / CRM पर इनकमिंग SMS ऑटो-फ़ॉरवर्ड करने हों।
       </div>
 
       <div className="split" style={{ gridTemplateColumns: '1.2fr 1fr', gap: 20 }}>

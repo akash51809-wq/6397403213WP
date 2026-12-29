@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { getToken } from '../../services/api'
 
 export default function SmsApiDocsPage() {
-  const { notify } = useAuth()
+  const { notify, currentUser } = useAuth()
   const navigate = useNavigate()
 
   const [activeTab, setActiveTab] = useState('send')
@@ -16,7 +17,7 @@ export default function SmsApiDocsPage() {
   const [testResponse, setTestResponse] = useState(null)
 
   const origin = window.location.origin
-  const token = localStorage.getItem('token') || 'YOUR_AUTH_BEARER_TOKEN'
+  const token = currentUser?.apiToken || getToken() || 'YOUR_AUTH_BEARER_TOKEN'
 
   const copyCode = (text, key) => {
     navigator.clipboard.writeText(text)
@@ -443,6 +444,58 @@ echo json_encode(["success" => true]);`
             + Pair Android Device
           </button>
         </div>
+      </div>
+
+      {/* Your API Token Card */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+          marginBottom: 20,
+          padding: '14px 18px',
+          background: '#ffffff',
+          borderRadius: 14,
+          border: '1px solid #bae6fd',
+          boxShadow: '0 2px 10px rgba(2,132,199,0.06)'
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1 }}>
+          <span style={{ fontSize: 11, fontWeight: 800, color: '#0369a1', letterSpacing: 0.5 }}>
+            YOUR API TOKEN (QR स्कैन के बाद सीधे SMS भेजने के लिए उपयोग करें)
+          </span>
+          <code
+            style={{
+              fontSize: 13,
+              fontWeight: 700,
+              color: '#0f172a',
+              background: '#f1f5f9',
+              padding: '6px 10px',
+              borderRadius: 8,
+              wordBreak: 'break-all'
+            }}
+          >
+            {token}
+          </code>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          onClick={() => copyCode(token, 'api_token')}
+          style={{
+            background: '#0284c7',
+            color: '#fff',
+            borderColor: '#0284c7',
+            borderRadius: 10,
+            padding: '8px 16px',
+            fontWeight: 700,
+            fontSize: 13
+          }}
+        >
+          {copied === 'api_token' ? '✓ Copied Token' : '📋 Copy Token'}
+        </button>
       </div>
 
       {/* API Endpoint Switcher Tabs */}

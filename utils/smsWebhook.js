@@ -83,14 +83,7 @@ async function processIncomingSmsWebhook(smsRecord) {
   }
 
   if (!targetUrl) {
-    db.createWebhookDelivery({
-      smsId: smsRecord.id,
-      deviceId: smsRecord.deviceId,
-      targetUrl: '',
-      status: 'FAILED',
-      errorMessage: 'No webhook URL configured (Device or Global).',
-      ownerUserId: owner
-    });
+    // Webhook is completely optional; do not log false FAILED entries when no URL is configured
     return { action: 'NO_WEBHOOK_URL' };
   }
 
