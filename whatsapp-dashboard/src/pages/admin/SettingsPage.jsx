@@ -111,15 +111,51 @@ function CompanyTab({ notify }) {
     }
   }, [companySettings]);
 
-  const handleImageFile = (file, type) => {
+  const resizeImageInBrowser = (file, maxW, maxH, mimeOut = 'image/png', quality = 0.9) => {
+    return new Promise((resolve, reject) => {
+      if (file.type === 'image/svg+xml') {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = reject;
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onerror = () => resolve(ev.target.result);
+        img.onload = () => {
+          let w = img.naturalWidth || img.width || maxW;
+          let h = img.naturalHeight || img.height || maxH;
+          const ratio = Math.min(1, maxW / w, maxH / h);
+          const targetW = Math.max(1, Math.round(w * ratio));
+          const targetH = Math.max(1, Math.round(h * ratio));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          resolve(canvas.toDataURL(mimeOut, quality));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleImageFile = async (file, type) => {
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      notify('File size must be under 8MB', 'error');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target.result;
+    try {
+      const limits = {
+        favicon: { w: 128, h: 128, mime: 'image/png', q: 0.92 },
+        logo: { w: 512, h: 256, mime: 'image/png', q: 0.92 },
+        banner: { w: 1600, h: 700, mime: 'image/webp', q: 0.88 },
+        roboticsBanner: { w: 1600, h: 700, mime: 'image/webp', q: 0.88 }
+      };
+      const cfg = limits[type] || { w: 1024, h: 1024, mime: 'image/png', q: 0.9 };
+      const dataUrl = await resizeImageInBrowser(file, cfg.w, cfg.h, cfg.mime, cfg.q);
       if (type === 'favicon') {
         setForm(prev => ({ ...prev, faviconUrl: dataUrl }));
         notify('Favicon image loaded! Click Save to apply.', 'success');
@@ -133,8 +169,9 @@ function CompanyTab({ notify }) {
         setForm(prev => ({ ...prev, roboticsBannerUrl: dataUrl }));
         notify('Robotics banner image loaded! Click Save to apply.', 'success');
       }
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      notify('Image load error: ' + err.message, 'error');
+    }
   };
 
   const save = async (e) => {
