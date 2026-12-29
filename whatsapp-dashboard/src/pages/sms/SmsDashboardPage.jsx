@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
+import { getToken } from '../../services/api'
 import ServiceDemoBanner from '../../components/common/ServiceDemoBanner'
 
 export default function SmsDashboardPage() {
-  const { notify } = useAuth()
+  const { notify, currentUser } = useAuth()
   const navigate = useNavigate()
 
   const [loading, setLoading] = useState(true)
@@ -23,10 +24,12 @@ export default function SmsDashboardPage() {
   const loadData = async () => {
     try {
       setLoading(true)
+      const token = getToken()
+      const headers = token ? { Authorization: `Bearer ${token}` } : {}
       const [resStatus, resDevices, resMessages] = await Promise.all([
-        fetch('/api/sms/status').then(r => r.json()),
-        fetch('/api/sms/devices').then(r => r.json()),
-        fetch('/api/sms/messages?limit=10').then(r => r.json())
+        fetch('/api/sms/status', { headers }).then(r => r.json()),
+        fetch('/api/sms/devices', { headers }).then(r => r.json()),
+        fetch('/api/sms/messages?limit=10', { headers }).then(r => r.json())
       ])
 
       if (resStatus.success) setStats(resStatus.data)
@@ -239,6 +242,71 @@ export default function SmsDashboardPage() {
           </a>
         </div>
       </div>
+
+      {/* Active SMS Plan Card */}
+      {(() => {
+        const planInfo = stats.smsPlan || {
+          name: currentUser?.smsPlan || '',
+          expiresAt: currentUser?.smsPlanExpiresAt || null,
+          isLifetime: Boolean(currentUser?.smsPlanExpiresAt && new Date(currentUser.smsPlanExpiresAt).getFullYear() >= 2090),
+          isActive: Boolean(currentUser?.smsPlan && currentUser?.smsPlanExpiresAt && new Date(currentUser.smsPlanExpiresAt).getTime() > Date.now())
+        }
+        return (
+          <div
+            className="card"
+            style={{
+              marginBottom: 18,
+              padding: '14px 20px',
+              borderRadius: 14,
+              background: planInfo.isActive
+                ? 'linear-gradient(135deg, #f0f9ff 0%, #ecfdf5 100%)'
+                : '#fff7ed',
+              border: `1px solid ${planInfo.isActive ? '#bae6fd' : '#fed7aa'}`,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 12
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontSize: 24 }}>{planInfo.isLifetime ? '♾️' : '📱'}</span>
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: '#0369a1', letterSpacing: 0.4 }}>
+                  ACTIVE MOBILE SMS PLAN
+                </div>
+                <div style={{ fontSize: 16, fontWeight: 900, color: '#0f172a' }}>
+                  {planInfo.name || 'No Active Plan'}
+                  {planInfo.isActive && (
+                    <span
+                      className="badge success"
+                      style={{ marginLeft: 10, fontSize: 11, verticalAlign: 'middle' }}
+                    >
+                      {planInfo.isLifetime ? '♾️ Unlimited Lifetime' : 'Active'}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>
+                  {planInfo.isLifetime
+                    ? 'Unlimited Validity · Unlimited SMS (Never Expires)'
+                    : planInfo.isActive && planInfo.expiresAt
+                      ? `Valid till: ${new Date(planInfo.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}`
+                      : 'कृपया SMS सेवा चालू करने के लिए प्लान चुनें।'}
+                </div>
+              </div>
+            </div>
+            {!planInfo.isActive && (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => navigate('/plans?service=sms')}
+              >
+                View SMS Plans
+              </button>
+            )}
+          </div>
+        )
+      })()}
 
       {/* 4 Stat Cards */}
       <div className="grid4" style={{ marginBottom: 20 }}>

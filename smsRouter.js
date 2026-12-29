@@ -292,7 +292,7 @@ function initSmsWebSocket(server) {
 }
 
 // 1. GET SMS STATUS METRICS
-router.get('/api/sms/status', authRequired, (req, res) => {
+router.get('/api/sms/status', authRequired, async (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
     const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
@@ -307,6 +307,32 @@ router.get('/api/sms/status', authRequired, (req, res) => {
       return ws.ownerUserId === ownerUserId;
     }).length || devices.filter(d => d.is_online).length;
 
+    let smsPlanInfo = {
+      name: isAdmin ? 'Super Admin (Unlimited)' : (req.user.smsPlan || ''),
+      expiresAt: req.user.smsPlanExpiresAt || null,
+      isLifetime: isAdmin,
+      isActive: isAdmin
+    };
+
+    if (!isAdmin && req.user.smsPlan) {
+      const planDoc = await Plan.findOne({
+        service: 'sms',
+        $or: [{ name: new RegExp(`^${req.user.smsPlan}$`, 'i') }, { planId: String(req.user.smsPlan).toLowerCase() }]
+      }).lean().catch(() => null);
+      const expTime = req.user.smsPlanExpiresAt ? new Date(req.user.smsPlanExpiresAt).getTime() : 0;
+      const isLifetime = Boolean(
+        planDoc?.isUnlimitedValidity ||
+        String(planDoc?.dailyLimit || '').trim().toLowerCase() === 'unlimited' ||
+        (req.user.smsPlanExpiresAt && new Date(req.user.smsPlanExpiresAt).getFullYear() >= 2090)
+      );
+      smsPlanInfo = {
+        name: req.user.smsPlan,
+        expiresAt: req.user.smsPlanExpiresAt || null,
+        isLifetime,
+        isActive: isLifetime || Boolean(expTime && expTime > Date.now())
+      };
+    }
+
     res.json({
       success: true,
       data: {
@@ -316,6 +342,7 @@ router.get('/api/sms/status', authRequired, (req, res) => {
         failed,
         activeDevicesCount,
         devicesCount: devices.length,
+        smsPlan: smsPlanInfo,
         serverUrl: process.env.APP_URL || `http://${localIp}:${process.env.PORT || 10000}`
       }
     });
