@@ -79,8 +79,9 @@ class ScanQrActivity : AppCompatActivity() {
 
         if (success) {
             app.preferences.isServiceEnabled = true
-            // Instant connect & start 24x7 background foreground service
+            // Instant disconnect old socket (if any) & reconnect with newly scanned credentials
             com.sms.gateway.service.GatewayForegroundService.startService(this)
+            app.socketManager.disconnect()
             app.socketManager.connect()
             Toast.makeText(this, "QR कोड सफलतापूर्वक लिंक हुआ! सर्वर से कनेक्ट हो रहा है...", Toast.LENGTH_SHORT).show()
             setResult(Activity.RESULT_OK)

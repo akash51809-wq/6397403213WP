@@ -45,10 +45,7 @@ object UpdateManager {
         }
 
         if (serverUrl.isEmpty()) {
-            if (isManual) {
-                Toast.makeText(activity, "कृपया पहले सर्वर URL कॉन्फ़िगर करें!", Toast.LENGTH_SHORT).show()
-            }
-            return
+            serverUrl = "https://services.easyrechargesolution.com"
         }
 
         val currentVersionCode = try {
@@ -248,7 +245,7 @@ object UpdateManager {
                         data = Uri.parse("package:${activity.packageName}")
                     }
                     activity.startActivity(permissionIntent)
-                    // Return - user can return or click update again
+                    return
                 }
             }
 

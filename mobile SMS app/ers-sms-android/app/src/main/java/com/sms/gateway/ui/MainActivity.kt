@@ -43,7 +43,7 @@ class MainActivity : AppCompatActivity() {
         if (smsGranted) {
             updateSimInfo()
         } else {
-            Toast.makeText(this, "एसएमएस भेजने व प्राप्त करने की अनुमतियाँ आवश्यक हैं!", Toast.LENGTH_LONG).show()
+            showSmsPermissionHelpDialog()
         }
     }
 
@@ -133,7 +133,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnTestSms.setOnClickListener {
-            showTestSmsDialog()
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+                showSmsPermissionHelpDialog()
+            } else {
+                showTestSmsDialog()
+            }
         }
 
         binding.tvClearLogs.setOnClickListener {
@@ -316,6 +320,34 @@ class MainActivity : AppCompatActivity() {
         if (needed.isNotEmpty()) {
             permissionLauncher.launch(needed.toTypedArray())
         }
+    }
+
+    private fun showSmsPermissionHelpDialog() {
+        if (isFinishing || isDestroyed) return
+        val msg = "Android 13/14+ में SMS भेजने की अनुमति (SEND_SMS) शुरू में लॉक रहती है।\n\n" +
+            "इसे 10 सेकंड में ऐसे चालू करें:\n" +
+            "1) नीचे 'App Settings खोलें' दबाएं।\n" +
+            "2) ऊपर दाईं तरफ़ ⋮ (3 Dots) → 'Allow restricted settings' चुनें (यदि दिखे), फिर Permissions → SMS → Allow करें।\n" +
+            "3) Xiaomi / Redmi में 'Other permissions' → Send SMS → Always allow करें (या Developer options में 'Disable permission monitoring' ON करें)।"
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle("⚠️ SMS Permission आवश्यक है")
+            .setMessage(msg)
+            .setPositiveButton("⚙️ App Settings खोलें") { _, _ ->
+                try {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "कृपया फोन की Settings में जाकर SMS Permission दें", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNeutralButton("दोबारा जांचें") { _, _ ->
+                checkPermissions()
+            }
+            .setNegativeButton("बंद करें", null)
+            .show()
     }
 
     private fun showTestSmsDialog() {
