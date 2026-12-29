@@ -655,13 +655,19 @@ router.post(['/inbox', '/api/inbox', '/api/sms/inbox', '/api/sms/incoming'], asy
 async function resolveSmsUser(req) {
   if (req.user) return req.user;
 
-  const token = String(
+  let token = String(
     req.query.token || 
     req.body?.token || 
     req.headers['x-api-token'] || 
     (req.headers['authorization'] ? req.headers['authorization'].replace(/^Bearer\s+/i, '') : '') ||
+    (req.cookies && req.cookies.wa_login ? req.cookies.wa_login : '') ||
     ''
   ).trim();
+
+  if (!token && req.headers.cookie) {
+    const match = req.headers.cookie.match(/(?:^|;\s*)wa_login=([^;]+)/);
+    if (match) token = decodeURIComponent(match[1]).trim();
+  }
 
   const apiKey = String(
     req.query.apiKey || 
@@ -673,7 +679,11 @@ async function resolveSmsUser(req) {
   ).trim();
 
   if (token) {
-    const { getCandidateTokens } = require('./auth');
+    const { getCandidateTokens, authenticateToken } = require('./auth');
+    if (typeof authenticateToken === 'function') {
+      const jwtUser = await authenticateToken(token).catch(() => null);
+      if (jwtUser) return jwtUser;
+    }
     const candidateTokens = getCandidateTokens(token);
     const crypto = require('crypto');
     for (const cand of candidateTokens) {

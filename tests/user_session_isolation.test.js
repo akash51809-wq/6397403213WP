@@ -329,6 +329,11 @@ test('11. smsRouter & smsDb: Admin and Users only see and send via their own con
         smsDb.saveIncomingSms({ deviceId: devUserA, sender, message: 'OTP 1234', simSlot: 0, ownerUserId: 'user_A_iso' });
         assert.equal(smsDb.isDuplicateSms(sender, 'OTP 1234', 60000, 'user_A_iso'), true);
         assert.equal(smsDb.isDuplicateSms(sender, 'OTP 1234', 60000, 'user_B_iso'), false);
+
+        // 3. smsRouter resolveSmsUser supports dashboard JWT login (authenticateToken & wa_login cookie)
+        const smsSrc = fs.readFileSync(path.join(__dirname, '../smsRouter.js'), 'utf8');
+        assert.ok(smsSrc.includes('authenticateToken(token)'), 'resolveSmsUser must verify dashboard JWT via authenticateToken');
+        assert.ok(smsSrc.includes('wa_login'), 'resolveSmsUser must support wa_login cookie for panel requests');
     } finally {
         smsRouter.phoneSockets.delete(devUserA);
         try { smsDb.deleteDevice(devUserA); } catch (e) {}

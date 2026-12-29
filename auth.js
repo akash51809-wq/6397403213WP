@@ -5208,6 +5208,7 @@ router.delete(['/api/settings/ezytm/:id', '/api/admin/ezytm-accounts/:id', '/api
 module.exports = { 
   router, 
   authRequired, 
+  authenticateToken,
   adminRequired, 
   ensureAdminUser, 
   recordAdminWhatsAppSession, 
