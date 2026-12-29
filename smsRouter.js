@@ -845,15 +845,28 @@ async function handleSendSms(req, res) {
       });
     }
 
+    let isUnlimitedSmsPlan = false;
     if (user.role !== 'admin' && String(user.userId).toUpperCase() !== 'ADMIN') {
       const { consumeServiceDemoHit, isUserServiceOnDemo } = require('./auth');
       const isSmsDemo = isUserServiceOnDemo(user, 'sms');
       const smsOv = user.demoOverrides?.sms;
       const isTillHits = isSmsDemo && smsOv?.validityMode === 'till_hits';
+      const planDoc = user.smsPlan
+        ? await Plan.findOne({
+            service: 'sms',
+            $or: [{ name: new RegExp(`^${user.smsPlan}$`, 'i') }, { planId: String(user.smsPlan).toLowerCase() }]
+          })
+        : null;
+      isUnlimitedSmsPlan = Boolean(
+        !isSmsDemo && planDoc && (
+          planDoc.isUnlimitedValidity === true ||
+          String(planDoc.dailyLimit || '').trim().toLowerCase() === 'unlimited'
+        )
+      );
       const expTime = user.smsPlanExpiresAt ? new Date(user.smsPlanExpiresAt).getTime() : 0;
       const isSmsPlanActive = Boolean(
         user.smsPlan &&
-        (isTillHits ? (!expTime || expTime > Date.now()) : (expTime && expTime > Date.now()))
+        (isUnlimitedSmsPlan || (isTillHits ? (!expTime || expTime > Date.now()) : (expTime && expTime > Date.now())))
       );
       if (!isSmsPlanActive) {
         return res.status(403).json({
@@ -863,10 +876,6 @@ async function handleSendSms(req, res) {
           message: 'आपका SMS प्लान सक्रिय नहीं है या समाप्त हो चुका है। कृपया SMS प्लान सब्सक्राइब करें या 1-Time फ्री डेमो एक्टिवेट करें।'
         });
       }
-      const planDoc = await Plan.findOne({
-        service: 'sms',
-        $or: [{ name: new RegExp(`^${user.smsPlan}$`, 'i') }, { planId: String(user.smsPlan).toLowerCase() }]
-      });
       if (planDoc && planDoc.outgoingAllowed === false) {
         return res.status(403).json({
           success: false,
@@ -912,7 +921,7 @@ async function handleSendSms(req, res) {
     let routedSimDesc = simSelectionDesc;
     let routedDeviceId = deviceId || 'default';
 
-    const DAILY_LIMIT = db.DAILY_SIM_SMS_LIMIT || 100;
+    const DAILY_LIMIT = isUnlimitedSmsPlan ? Number.MAX_SAFE_INTEGER : (db.DAILY_SIM_SMS_LIMIT || 100);
 
     if (deviceId) {
       const specificWs = phoneSockets.get(deviceId);

@@ -734,31 +734,43 @@ async function getUserPlanFeatures(user) {
   const planName = String(user.plan || '').trim();
   const isDemo = isUserServiceOnDemo(user, 'whatsapp');
 
-  // Strict check on planExpiresAt: if missing or past Date.now(), mark expired (FAIL-CLOSED)
+  let planDoc = null;
+  if (planName) {
+    try {
+      planDoc = await Plan.findOne({
+        $or: [
+          { name: new RegExp(`^${planName}$`, 'i') },
+          { planId: planName.toLowerCase() }
+        ]
+      }).lean();
+    } catch (err) {
+      console.warn('[PlanFeatures] Lookup error:', err.message);
+    }
+  }
+
+  const isUnlimitedPlan = Boolean(
+    !isDemo && planDoc && (
+      planDoc.isUnlimitedValidity === true ||
+      String(planDoc.dailyLimit || '').trim().toLowerCase() === 'unlimited' ||
+      String(planDoc.validity || '').trim().toLowerCase().includes('unlimited')
+    )
+  );
+
+  // Strict check on planExpiresAt: if missing or past Date.now(), mark expired (FAIL-CLOSED), unless Unlimited Lifetime plan
   const waOverride = user.demoOverrides && typeof user.demoOverrides === 'object' ? user.demoOverrides.whatsapp : null;
   const demoSet = isDemo ? await getDemoSettings().catch(() => null) : null;
   const validityMode = isDemo ? normalizeValidityMode(waOverride?.validityMode || demoSet?.whatsapp?.validityMode) : 'days';
   const planExpiresTime = user.planExpiresAt ? new Date(user.planExpiresAt).getTime() : 0;
 
   let isDateExpired = !planExpiresTime || planExpiresTime < Date.now();
-  if (isDemo && validityMode === 'till_hits') {
+  if (isUnlimitedPlan) {
+    isDateExpired = false;
+  } else if (isDemo && validityMode === 'till_hits') {
     // Valid by time unless explicitly disabled or expired before 2090 sentinel
     isDateExpired = Boolean(waOverride?.enabled === false || (planExpiresTime > 0 && planExpiresTime < Date.now()));
   }
   if (!planName || isDateExpired) {
     return { ...denied };
-  }
-
-  let planDoc = null;
-  try {
-    planDoc = await Plan.findOne({
-      $or: [
-        { name: new RegExp(`^${planName}$`, 'i') },
-        { planId: planName.toLowerCase() }
-      ]
-    }).lean();
-  } catch (err) {
-    console.warn('[PlanFeatures] Lookup error:', err.message);
   }
 
   // FAIL-CLOSED: If custom plan not found in database and not a standard demo fallback, deny access
@@ -804,7 +816,9 @@ async function getUserPlanFeatures(user) {
   // Parse numeric daily limit for paid plans
   let dailyLimitNum = 500;
   const rawLimit = planDoc?.dailyLimit || '0/Day';
-  if (typeof rawLimit === 'number') {
+  if (isUnlimitedPlan || (typeof rawLimit === 'string' && rawLimit.trim().toLowerCase() === 'unlimited')) {
+    dailyLimitNum = 999999999;
+  } else if (typeof rawLimit === 'number') {
     dailyLimitNum = rawLimit;
   } else if (typeof rawLimit === 'string') {
     const match = rawLimit.match(/\d+/);
@@ -816,6 +830,7 @@ async function getUserPlanFeatures(user) {
     active: true,
     isExpired: false,
     isDemo: false,
+    isUnlimited: isUnlimitedPlan || dailyLimitNum >= 999999999,
     hitsExhausted: false,
     apiAccess: planDoc ? planDoc.apiAccess !== false : false,
     webAccess: planDoc ? planDoc.webAccess !== false : true,
@@ -825,7 +840,7 @@ async function getUserPlanFeatures(user) {
     dailyLimit: dailyLimitNum,
     deviceLimit: paidDevices,
     allowedDevices: paidDevices,
-    rawDailyLimit: rawLimit
+    rawDailyLimit: isUnlimitedPlan ? 'Unlimited' : rawLimit
   };
 }
 
@@ -995,6 +1010,9 @@ async function checkAndIncrementDailyUsage(user, count = 1) {
   }
 
   const dailyLimit = typeof features.dailyLimit === 'number' ? features.dailyLimit : 500;
+  if (features.isUnlimited || dailyLimit >= 999999999) {
+    return { allowed: true, current: 0, limit: 999999999, remaining: 999999999 };
+  }
   const today = getTodayDateIST();
   const userId = user.userId;
 
@@ -1853,10 +1871,14 @@ router.put('/api/admin/users/:userId', authRequired, adminRequired, async (req, 
         user.planExpiresAt = new Date(planExpiresAt);
       } else if (user.plan) {
         const planDoc = await Plan.findOne({ name: new RegExp(`^${user.plan}$`, 'i') });
-        const validityDays = planDoc?.validityDays || 30;
-        const expiresDate = new Date();
-        expiresDate.setDate(expiresDate.getDate() + validityDays);
-        user.planExpiresAt = expiresDate;
+        if (planDoc?.isUnlimitedValidity) {
+          user.planExpiresAt = new Date('2099-12-31T23:59:59.999Z');
+        } else {
+          const validityDays = planDoc?.validityDays || 30;
+          const expiresDate = new Date();
+          expiresDate.setDate(expiresDate.getDate() + validityDays);
+          user.planExpiresAt = expiresDate;
+        }
       }
     }
     if (planExpiresAt !== undefined && plan === undefined) {
@@ -1869,8 +1891,13 @@ router.put('/api/admin/users/:userId', authRequired, adminRequired, async (req, 
       if (smsPlanExpiresAt) {
         user.smsPlanExpiresAt = new Date(smsPlanExpiresAt);
       } else if (user.smsPlan && !user.smsPlanExpiresAt) {
-        const exp = new Date(); exp.setDate(exp.getDate() + 30);
-        user.smsPlanExpiresAt = exp;
+        const smsPlanDoc = await Plan.findOne({ service: 'sms', name: new RegExp(`^${user.smsPlan}$`, 'i') }).catch(() => null);
+        if (smsPlanDoc?.isUnlimitedValidity) {
+          user.smsPlanExpiresAt = new Date('2099-12-31T23:59:59.999Z');
+        } else {
+          const exp = new Date(); exp.setDate(exp.getDate() + (smsPlanDoc?.validityDays || 30));
+          user.smsPlanExpiresAt = exp;
+        }
       }
     }
     if (smsPlanExpiresAt !== undefined && smsPlan === undefined) {
@@ -3673,9 +3700,13 @@ router.post('/api/plans/purchase-wallet', authRequired, async (req, res) => {
     // Deduct balance
     user.walletBalance = curBalance - price;
 
-    const validityDays = Number(plan.validityDays) || 30;
-    const expiresDate = new Date();
-    expiresDate.setDate(expiresDate.getDate() + validityDays);
+    const expiresDate = plan.isUnlimitedValidity
+      ? new Date('2099-12-31T23:59:59.999Z')
+      : (() => {
+          const d = new Date();
+          d.setDate(d.getDate() + (Number(plan.validityDays) || 30));
+          return d;
+        })();
 
     const srv = plan.service || reqService || 'whatsapp';
     if (srv === 'whatsapp') {

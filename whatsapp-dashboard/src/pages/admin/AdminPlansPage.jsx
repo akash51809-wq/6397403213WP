@@ -176,6 +176,8 @@ export default function AdminPlansPage({ notify: propNotify }) {
         ...form,
         service: form.service || selectedService,
         price: Number(form.price),
+        dailyLimit: form.isUnlimitedValidity && (selectedService === 'whatsapp' || selectedService === 'sms') ? 'Unlimited' : form.dailyLimit,
+        validity: form.isUnlimitedValidity ? 'Unlimited Lifetime' : form.validity,
         validityDays: Number(form.validityDays) || 30,
         hits: Number(form.hits) || 0,
         pricePerHit: Number(form.pricePerHit) || 1.0,
@@ -883,7 +885,8 @@ export default function AdminPlansPage({ notify: propNotify }) {
                         <input 
                           type="text" 
                           className="form-control" 
-                          value={form.dailyLimit}
+                          value={form.isUnlimitedValidity ? 'Unlimited' : form.dailyLimit}
+                          disabled={form.isUnlimitedValidity}
                           onChange={e => setForm(f => ({ ...f, dailyLimit: e.target.value }))}
                           placeholder="e.g. 500/Day, 1000/Day"
                           required
@@ -898,13 +901,32 @@ export default function AdminPlansPage({ notify: propNotify }) {
                           type="number" 
                           className="form-control" 
                           value={form.validityDays}
+                          disabled={form.isUnlimitedValidity}
                           onChange={e => setForm(f => ({ ...f, validityDays: Number(e.target.value) || 30, validity: `${e.target.value} Days` }))}
-                          placeholder="30"
+                          placeholder={form.isUnlimitedValidity ? 'Unlimited Lifetime' : '30'}
                           min="1"
-                          required
+                          required={!form.isUnlimitedValidity}
                           style={{ height: 42, borderRadius: 8 }}
                         />
                       </div>
+                    </div>
+
+                    <div className="mb-3" style={{ padding: '10px 14px', borderRadius: 10, background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                      <label className="d-flex align-items-center" style={{ gap: 8, cursor: 'pointer', margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={form.isUnlimitedValidity}
+                          onChange={e => setForm(f => ({
+                            ...f,
+                            isUnlimitedValidity: e.target.checked,
+                            validity: e.target.checked ? 'Unlimited Lifetime' : `${f.validityDays || 30} Days`,
+                            dailyLimit: e.target.checked ? 'Unlimited' : (f.dailyLimit === 'Unlimited' ? '500/Day' : f.dailyLimit)
+                          }))}
+                        />
+                        <span style={{ fontSize: 13, fontWeight: 700, color: '#166534' }}>
+                          ♾️ Unlimited Lifetime (असीमित वैधता + असीमित मैसेज)
+                        </span>
+                      </label>
                     </div>
 
                     <div className="row g-3 mb-3">
@@ -1031,10 +1053,11 @@ export default function AdminPlansPage({ notify: propNotify }) {
                           type="number" 
                           className="form-control" 
                           value={form.validityDays}
+                          disabled={form.isUnlimitedValidity}
                           onChange={e => setForm(f => ({ ...f, validityDays: Number(e.target.value) || 30, validity: `${e.target.value} Days` }))}
-                          placeholder="30"
+                          placeholder={form.isUnlimitedValidity ? 'Unlimited Lifetime' : '30'}
                           min="1"
-                          required
+                          required={!form.isUnlimitedValidity}
                           style={{ height: 42, borderRadius: 8 }}
                         />
                       </div>
@@ -1045,12 +1068,31 @@ export default function AdminPlansPage({ notify: propNotify }) {
                         <input 
                           type="text" 
                           className="form-control" 
-                          value={form.validity}
+                          value={form.isUnlimitedValidity ? 'Unlimited Lifetime' : form.validity}
+                          disabled={form.isUnlimitedValidity}
                           onChange={e => setForm(f => ({ ...f, validity: e.target.value }))}
                           placeholder="30 Days"
                           style={{ height: 42, borderRadius: 8 }}
                         />
                       </div>
+                    </div>
+
+                    <div className="mb-3" style={{ padding: '10px 14px', borderRadius: 10, background: '#f0f9ff', border: '1px solid #bae6fd' }}>
+                      <label className="d-flex align-items-center" style={{ gap: 8, cursor: 'pointer', margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={form.isUnlimitedValidity}
+                          onChange={e => setForm(f => ({
+                            ...f,
+                            isUnlimitedValidity: e.target.checked,
+                            validity: e.target.checked ? 'Unlimited Lifetime' : `${f.validityDays || 30} Days`,
+                            dailyLimit: e.target.checked ? 'Unlimited' : f.dailyLimit
+                          }))}
+                        />
+                        <span style={{ fontSize: 13, fontWeight: 700, color: '#0369a1' }}>
+                          ♾️ Unlimited Lifetime (असीमित वैधता + असीमित SMS)
+                        </span>
+                      </label>
                     </div>
 
                     <div className="card p-3 mb-3" style={{ borderRadius: 12, background: 'var(--zd-border-subtle, rgba(0,0,0,0.02))', border: '1px solid var(--zd-border, #eef2f6)' }}>

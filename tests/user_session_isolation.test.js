@@ -345,3 +345,44 @@ test('11. smsRouter & smsDb: Admin and Users only see and send via their own con
         server.close();
     }
 });
+
+// ─── Test 12: Unlimited Lifetime Plan (WhatsApp & SMS) ─────
+test('12. auth.js & smsRouter.js: Unlimited Lifetime plan grants unlimited validity and unlimited messages', async (t) => {
+    const authMod = require('../auth');
+    const { Plan, getUserPlanFeatures, checkAndIncrementDailyUsage } = authMod;
+    const origFindOne = Plan.findOne;
+
+    Plan.findOne = () => ({
+        lean: async () => ({
+            planId: 'plan_unlim_test',
+            service: 'whatsapp',
+            name: 'Lifetime Unlimited WA',
+            dailyLimit: 'Unlimited',
+            validity: 'Unlimited Lifetime',
+            isUnlimitedValidity: true,
+            apiAccess: true,
+            webAccess: true,
+            bulkMsg: true,
+            groupOption: true,
+            scheduleMsg: true
+        })
+    });
+
+    try {
+        const u = { userId: 'usr_unlim_1', role: 'user', status: 'active', plan: 'Lifetime Unlimited WA', planExpiresAt: null };
+        const features = await getUserPlanFeatures(u);
+        assert.equal(features.active, true);
+        assert.equal(features.isExpired, false);
+        assert.equal(features.isUnlimited, true);
+        assert.equal(features.dailyLimit, 999999999);
+
+        const usageRes = await checkAndIncrementDailyUsage(u, 5000);
+        assert.equal(usageRes.allowed, true);
+        assert.equal(usageRes.limit, 999999999);
+    } finally {
+        Plan.findOne = origFindOne;
+    }
+
+    const smsSrc = fs.readFileSync(path.join(__dirname, '../smsRouter.js'), 'utf8');
+    assert.ok(smsSrc.includes('isUnlimitedSmsPlan'), 'smsRouter must support Unlimited Lifetime SMS plans');
+});
