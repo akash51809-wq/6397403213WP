@@ -1029,14 +1029,11 @@ async function handleSendSms(req, res) {
     res.json({
       success: true,
       status: true,
-      message: `SMS to ${recipient} dispatched via ${outboxItem.deviceId} · SIM ${routedHardwareSlot + 1} (${routedSimDesc}).`,
-      messageId: messageId,
-      recipient: recipient,
-      simSlot: requestedSimSlot,
+      message: `SMS sent to ${recipient} (SIM ${routedHardwareSlot + 1})`,
+      messageId,
+      recipient,
       dispatchSim: routedHardwareSlot + 1,
-      simSelection: routedSimDesc,
-      deviceId: outboxItem.deviceId,
-      sms: outboxItem
+      deviceId: outboxItem.deviceId
     });
   } catch (err) {
     res.status(500).json({ success: false, status: false, message: err.message });
