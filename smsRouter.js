@@ -189,13 +189,15 @@ function initSmsWebSocket(server) {
             // 3. Outgoing SMS delivery status callback from phone
             else if (event === 'sms_status') {
               console.log(`[SMS Gateway] SMS status update: messageId=${data.messageId}, status=${data.status}`);
-              const item = outboxMessages.find(m => String(m.id) === String(data.messageId));
+              const item = outboxMessages.find(m => String(m.id) === String(data.messageId) && m.ownerUserId === ws.ownerUserId);
               if (item) {
-                item.status = data.status;
-                item.error = data.error || null;
+                if (item.status !== 'DELIVERED' || String(data.status).toUpperCase() === 'DELIVERED') {
+                  item.status = String(data.status || 'SENT').toUpperCase();
+                  item.error = data.error || null;
+                }
               }
               try {
-                db.updateOutgoingSmsStatus(data.messageId, data.status, data.error || '');
+                db.updateOutgoingSmsStatus(data.messageId, data.status, data.error || '', ws.ownerUserId);
               } catch (stErr) {}
             }
 

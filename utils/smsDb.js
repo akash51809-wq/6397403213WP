@@ -855,14 +855,35 @@ function saveOutgoingSms({ id, ownerUserId = 'ADMIN', deviceId = '', deviceName 
   };
 }
 
-function updateOutgoingSmsStatus(id, status, error = '') {
+function updateOutgoingSmsStatus(id, status, error = '', ownerUserId = null) {
   if (!id) return;
-  db.prepare(`UPDATE sms_outbox SET status = ?, error_message = ? WHERE id = ?`)
-    .run(String(status || 'SENT'), String(error || ''), String(id));
+  const nextStatus = String(status || 'SENT').toUpperCase();
+  const errStr = String(error || '');
+  if (ownerUserId) {
+    db.prepare(`
+      UPDATE sms_outbox SET status = ?, error_message = ?
+      WHERE id = ? AND owner_user_id = ? AND (status != 'DELIVERED' OR ? = 'DELIVERED')
+    `).run(nextStatus, errStr, String(id), String(ownerUserId), nextStatus);
+  } else {
+    db.prepare(`
+      UPDATE sms_outbox SET status = ?, error_message = ?
+      WHERE id = ? AND (status != 'DELIVERED' OR ? = 'DELIVERED')
+    `).run(nextStatus, errStr, String(id), nextStatus);
+  }
   try {
     const pgMod = getPg();
     if (pgMod?.connection?.pool) {
-      pgMod.query(`UPDATE sms_outbox SET status = $1, error_message = $2 WHERE id = $3`, [String(status || 'SENT'), String(error || ''), String(id)]).catch(() => {});
+      if (ownerUserId) {
+        pgMod.query(
+          `UPDATE sms_outbox SET status = $1, error_message = $2 WHERE id = $3 AND owner_user_id = $4 AND (status != 'DELIVERED' OR $1 = 'DELIVERED')`,
+          [nextStatus, errStr, String(id), String(ownerUserId)]
+        ).catch(() => {});
+      } else {
+        pgMod.query(
+          `UPDATE sms_outbox SET status = $1, error_message = $2 WHERE id = $3 AND (status != 'DELIVERED' OR $1 = 'DELIVERED')`,
+          [nextStatus, errStr, String(id)]
+        ).catch(() => {});
+      }
     }
   } catch (e) {}
 }

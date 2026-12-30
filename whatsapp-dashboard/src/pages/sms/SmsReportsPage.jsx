@@ -150,13 +150,15 @@ export default function SmsReportsPage() {
         if (String(m.sim_slot) !== String(simFilter)) return false
       }
 
-      // 5. Status Filter
+      // 5. Status Filter (Queued | Sent | Delivered | Failed)
       if (statusFilter !== 'all') {
-        const st = String(m.status || 'DISPATCHED_TO_PHONE').toUpperCase()
-        if (statusFilter === 'DELIVERED') {
-          if (st !== 'DELIVERED' && st !== 'SENT' && st !== 'DISPATCHED_TO_PHONE') return false
-        } else if (statusFilter === 'PENDING') {
+        const st = String(m.status || 'QUEUED').toUpperCase()
+        if (statusFilter === 'QUEUED') {
           if (st !== 'QUEUED' && st !== 'QUEUED_OFFLINE' && st !== 'DISPATCHED_TO_PHONE') return false
+        } else if (statusFilter === 'SENT') {
+          if (st !== 'SENT') return false
+        } else if (statusFilter === 'DELIVERED') {
+          if (st !== 'DELIVERED') return false
         } else if (statusFilter === 'FAILED') {
           if (st !== 'FAILED') return false
         }
@@ -229,12 +231,21 @@ export default function SmsReportsPage() {
     }
   }
 
-  const getStatusBadge = (status) => {
-    const s = String(status || 'DISPATCHED_TO_PHONE').toUpperCase()
-    if (s === 'DELIVERED' || s === 'SENT') return <span className="badge delivered">{s === 'DELIVERED' ? 'Delivered' : 'Sent'}</span>
-    if (s === 'DISPATCHED_TO_PHONE' || s === 'QUEUED') return <span className="badge pending">Dispatched</span>
-    if (s === 'FAILED') return <span className="badge failed">Failed</span>
-    return <span className="badge delivered">{s}</span>
+  const getStatusBadge = (status, errorMsg) => {
+    const s = String(status || 'QUEUED').toUpperCase()
+    if (s === 'DELIVERED') {
+      return <span className="badge delivered" style={{ background: '#dcfce7', color: '#15803d', fontWeight: 700 }}>✓ Delivered</span>
+    }
+    if (s === 'SENT') {
+      return <span className="badge" style={{ background: '#e0f2fe', color: '#0369a1', fontWeight: 700 }}>✈ Sent</span>
+    }
+    if (s === 'DISPATCHED_TO_PHONE' || s === 'QUEUED' || s === 'QUEUED_OFFLINE') {
+      return <span className="badge pending" style={{ background: '#fef3c7', color: '#b45309', fontWeight: 700 }}>⏳ Queued</span>
+    }
+    if (s === 'FAILED') {
+      return <span className="badge failed" title={errorMsg || 'Failed'} style={{ background: '#fee2e2', color: '#b91c1c', fontWeight: 700 }}>✕ Failed</span>
+    }
+    return <span className="badge pending">{s}</span>
   }
 
   return (
@@ -466,8 +477,9 @@ export default function SmsReportsPage() {
               }}
             >
               <option value="all">All Statuses</option>
-              <option value="DELIVERED">Sent / Delivered</option>
-              <option value="PENDING">Dispatched</option>
+              <option value="QUEUED">Queued</option>
+              <option value="SENT">Sent</option>
+              <option value="DELIVERED">Delivered</option>
               <option value="FAILED">Failed</option>
             </select>
           </div>
@@ -565,7 +577,7 @@ export default function SmsReportsPage() {
                       {m.created_at_ist || formatDateTime(m.created_at)}
                     </td>
                     <td>
-                      {getStatusBadge(m.status)}
+                      {getStatusBadge(m.status, m.error_message)}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <button
@@ -649,7 +661,7 @@ export default function SmsReportsPage() {
 
                 <div>
                   <small style={{ color: '#64748b', fontSize: 11, fontWeight: 700 }}>DELIVERY STATUS</small>
-                  <div style={{ marginTop: 2 }}>{getStatusBadge(selectedSms.status)}</div>
+                  <div style={{ marginTop: 2 }}>{getStatusBadge(selectedSms.status, selectedSms.error_message)}</div>
                 </div>
               </div>
 
