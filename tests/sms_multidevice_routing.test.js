@@ -139,4 +139,33 @@ describe('SMS Gateway Multi-Device & Per-SIM Routing Verification', () => {
       server.close();
     }
   });
+
+  test('3. Per-user SMS auto-delete retention cleans only that user old data and keeps unconfigured users unlimited', async () => {
+    const userA = 'ret_user_a_' + Date.now();
+    const userB = 'ret_user_b_' + Date.now();
+    const oldTs = Date.now() - (10 * 24 * 60 * 60 * 1000); // 10 days ago
+    const newTs = Date.now() - (1 * 24 * 60 * 60 * 1000);  // 1 day ago
+
+    try {
+      smsDb.db.prepare(`INSERT INTO sms_outbox (id, owner_user_id, device_id, recipient, message, sim_slot, status, sent_date_ist, created_at_ist, created_at) VALUES (?, ?, 'd1', '9999999999', 'oldA', 1, 'SENT', '2026-01-01', '2026-01-01', ?)`).run('out_old_' + userA, userA, oldTs);
+      smsDb.db.prepare(`INSERT INTO sms_outbox (id, owner_user_id, device_id, recipient, message, sim_slot, status, sent_date_ist, created_at_ist, created_at) VALUES (?, ?, 'd1', '9999999999', 'newA', 1, 'SENT', '2026-12-29', '2026-12-29', ?)`).run('out_new_' + userA, userA, newTs);
+      smsDb.db.prepare(`INSERT INTO sms_outbox (id, owner_user_id, device_id, recipient, message, sim_slot, status, sent_date_ist, created_at_ist, created_at) VALUES (?, ?, 'd2', '9999999999', 'oldB', 1, 'SENT', '2026-01-01', '2026-01-01', ?)`).run('out_old_' + userB, userB, oldTs);
+
+      // User A sets 5 days retention; User B sets nothing (unlimited)
+      smsDb.setUserSmsSettings(userA, 5);
+      assert.strictEqual(smsDb.getUserSmsSettings(userA).retentionDays, 5);
+      assert.strictEqual(smsDb.getUserSmsSettings(userB).retentionDays, 0);
+
+      await smsDb.cleanupPerUserData();
+
+      const rowsA = smsDb.getOutgoingSmsList({ ownerUserId: userA });
+      const rowsB = smsDb.getOutgoingSmsList({ ownerUserId: userB });
+      assert.strictEqual(rowsA.length, 1, 'User A old 10d record must be deleted, 1d kept');
+      assert.strictEqual(rowsA[0].id, 'out_new_' + userA);
+      assert.strictEqual(rowsB.length, 1, 'User B unlimited record must NEVER be deleted');
+    } finally {
+      try { smsDb.db.prepare('DELETE FROM sms_outbox WHERE owner_user_id IN (?, ?)').run(userA, userB); } catch (e) {}
+      try { smsDb.db.prepare('DELETE FROM sms_user_settings WHERE owner_user_id IN (?, ?)').run(userA, userB); } catch (e) {}
+    }
+  });
 });

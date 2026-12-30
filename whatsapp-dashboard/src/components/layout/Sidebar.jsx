@@ -272,6 +272,15 @@ export const Sidebar = React.memo(function Sidebar() {
             >
               <span>🔑</span><b>SMS API Docs</b>
             </NavLink>
+
+            <NavLink 
+              to="/sms/settings" 
+              className={({ isActive }) => (isActive ? 'active' : '')} 
+              onClick={closeMobile}
+              data-title="SMS Settings"
+            >
+              <span>⚙️</span><b>Settings</b>
+            </NavLink>
           </>
         ) : isPlanApiActive ? (
           /* =========================================================

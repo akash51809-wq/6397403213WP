@@ -583,6 +583,50 @@ router.post('/api/sms/settings', authRequired, adminRequired, (req, res) => {
   }
 });
 
+// 5b. PER-USER SMS DATA RETENTION SETTINGS (0 = Unlimited / Never Auto-Delete)
+router.get('/api/sms/user-settings', authRequired, async (req, res) => {
+  try {
+    const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
+    const settings = await db.getUserSmsSettingsAsync(ownerUserId);
+    res.json({ success: true, settings });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+router.post('/api/sms/user-settings', authRequired, async (req, res) => {
+  try {
+    const isAdmin = req.user.role === 'admin' || String(req.user.userId || '').toUpperCase() === 'ADMIN';
+    const ownerUserId = isAdmin ? 'ADMIN' : req.user.userId;
+    const rawDays = req.body?.retentionDays;
+    const days = (rawDays === '' || rawDays === null || rawDays === undefined) ? 0 : Math.max(0, Math.min(3650, parseInt(rawDays, 10) || 0));
+
+    const settings = db.setUserSmsSettings(ownerUserId, days);
+    let deletedCount = 0;
+    if (days > 0) {
+      deletedCount = await db.cleanupPerUserData(ownerUserId).catch(() => 0);
+    }
+
+    res.json({
+      success: true,
+      settings,
+      deletedCount,
+      message: days > 0
+        ? `Settings saved! अब केवल आपके अकाउंट का ${days} दिन से पुराना SMS डेटा ऑटो-डिलीट होगा।`
+        : 'Settings saved! अब आपका SMS डेटा Unlimited (कभी डिलीट नहीं) रहेगा।'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Run per-user auto-deletion every 1 hour (only affects users who saved retentionDays > 0)
+const smsRetentionTimer = setInterval(() => {
+  db.cleanupPerUserData().catch(() => {});
+}, 60 * 60 * 1000);
+if (typeof smsRetentionTimer.unref === 'function') smsRetentionTimer.unref();
+
 // 6. TEST WEBHOOK
 router.post('/api/sms/webhook/test', authRequired, async (req, res) => {
   try {

@@ -36,6 +36,7 @@ const pageMeta = {
   '/sms/webhook': { title: 'Webhook Settings', eyebrow: 'API INTEGRATION' },
   '/sms/reports': { title: 'Delivery Reports', eyebrow: 'DELIVERY LOGS' },
   '/sms/api-docs': { title: 'SMS API Docs', eyebrow: 'MOBILE SMS GATEWAY' },
+  '/sms/settings': { title: 'SMS Settings', eyebrow: 'AUTO DATA RETENTION' },
   '/services/mobile-sms': { title: 'Mobile SMS', eyebrow: 'SMS GATEWAY' },
   '/mobile-sms': { title: 'Mobile SMS', eyebrow: 'SMS GATEWAY' },
   '/plans': { title: 'Plan API Dashboard', eyebrow: 'TELECOM ENGINE' },

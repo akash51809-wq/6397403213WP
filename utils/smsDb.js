@@ -84,6 +84,12 @@ function initSchema() {
     );
     CREATE INDEX IF NOT EXISTS idx_outbox_owner ON sms_outbox(owner_user_id);
     CREATE INDEX IF NOT EXISTS idx_outbox_sim_date ON sms_outbox(device_id, sim_slot, sent_date_ist);
+
+    CREATE TABLE IF NOT EXISTS sms_user_settings (
+      owner_user_id TEXT PRIMARY KEY,
+      retention_days INTEGER DEFAULT 0,
+      updated_at INTEGER
+    );
   `);
 
   // Migration for tenant isolation, revocable device credentials, and per-device SIM settings
@@ -234,6 +240,20 @@ async function syncFromPostgres() {
         console.log(`[SMS Gateway] Restored ${outRes.rows.length} outgoing SMS reports from PostgreSQL`);
       }
     } catch (outSyncErr) {}
+
+    // Sync per-user SMS retention settings
+    try {
+      const setRes = await pgMod.query('SELECT * FROM sms_user_settings');
+      if (setRes?.rows?.length > 0) {
+        const setStmt = db.prepare(`
+          INSERT OR REPLACE INTO sms_user_settings (owner_user_id, retention_days, updated_at)
+          VALUES (?, ?, ?)
+        `);
+        for (const s of setRes.rows) {
+          setStmt.run(s.owner_user_id, Number(s.retention_days) || 0, Number(s.updated_at) || Date.now());
+        }
+      }
+    } catch (setSyncErr) {}
   } catch (err) {
     console.warn('[SMS Gateway] PostgreSQL sync notice:', err.message);
   }
@@ -992,6 +1012,90 @@ async function getOutgoingSmsListAsync({ ownerUserId = 'ADMIN', limit = 200, off
   return getOutgoingSmsList({ ownerUserId, limit, offset, recipient, simSlot, status, fromDate, toDate });
 }
 
+function getUserSmsSettings(ownerUserId = 'ADMIN') {
+  const owner = String(ownerUserId || 'ADMIN');
+  const row = db.prepare('SELECT owner_user_id, retention_days, updated_at FROM sms_user_settings WHERE owner_user_id = ?').get(owner);
+  return {
+    ownerUserId: owner,
+    retentionDays: row ? Math.max(0, Number(row.retention_days) || 0) : 0,
+    updatedAt: row ? Number(row.updated_at) || null : null
+  };
+}
+
+async function getUserSmsSettingsAsync(ownerUserId = 'ADMIN') {
+  const owner = String(ownerUserId || 'ADMIN');
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      const res = await pgMod.query('SELECT owner_user_id, retention_days, updated_at FROM sms_user_settings WHERE owner_user_id = $1 LIMIT 1', [owner]);
+      if (res?.rows?.length > 0) {
+        const r = res.rows[0];
+        const days = Math.max(0, Number(r.retention_days) || 0);
+        const upd = Number(r.updated_at) || Date.now();
+        db.prepare('INSERT OR REPLACE INTO sms_user_settings (owner_user_id, retention_days, updated_at) VALUES (?, ?, ?)').run(owner, days, upd);
+        return { ownerUserId: owner, retentionDays: days, updatedAt: upd };
+      }
+    }
+  } catch (e) {}
+  return getUserSmsSettings(owner);
+}
+
+function setUserSmsSettings(ownerUserId = 'ADMIN', retentionDays = 0) {
+  const owner = String(ownerUserId || 'ADMIN');
+  const days = Math.max(0, parseInt(retentionDays, 10) || 0);
+  const now = Date.now();
+  db.prepare(`
+    INSERT INTO sms_user_settings (owner_user_id, retention_days, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(owner_user_id) DO UPDATE SET
+      retention_days = excluded.retention_days,
+      updated_at = excluded.updated_at
+  `).run(owner, days, now);
+
+  try {
+    const pgMod = getPg();
+    if (pgMod?.connection?.pool) {
+      pgMod.query(`
+        INSERT INTO sms_user_settings (owner_user_id, retention_days, updated_at)
+        VALUES ($1, $2, $3)
+        ON CONFLICT(owner_user_id) DO UPDATE SET
+          retention_days = EXCLUDED.retention_days,
+          updated_at = EXCLUDED.updated_at
+      `, [owner, days, now]).catch(() => {});
+    }
+  } catch (e) {}
+
+  return { ownerUserId: owner, retentionDays: days, updatedAt: now };
+}
+
+async function cleanupPerUserData(targetOwnerOnly = null) {
+  const rows = targetOwnerOnly
+    ? db.prepare('SELECT owner_user_id, retention_days FROM sms_user_settings WHERE owner_user_id = ? AND retention_days > 0').all(String(targetOwnerOnly))
+    : db.prepare('SELECT owner_user_id, retention_days FROM sms_user_settings WHERE retention_days > 0').all();
+
+  let totalDeleted = 0;
+  for (const r of rows) {
+    const days = Math.max(0, Number(r.retention_days) || 0);
+    if (days <= 0) continue;
+    const owner = String(r.owner_user_id);
+    const cutoff = Date.now() - (days * 24 * 60 * 60 * 1000);
+
+    const dDel = db.prepare('DELETE FROM webhook_deliveries WHERE owner_user_id = ? AND created_at < ?').run(owner, cutoff);
+    const mDel = db.prepare('DELETE FROM sms_messages WHERE owner_user_id = ? AND created_at < ?').run(owner, cutoff);
+    const oDel = db.prepare('DELETE FROM sms_outbox WHERE owner_user_id = ? AND created_at < ?').run(owner, cutoff);
+    totalDeleted += (dDel?.changes || 0) + (mDel?.changes || 0) + (oDel?.changes || 0);
+
+    try {
+      const pgMod = getPg();
+      if (pgMod?.connection?.pool) {
+        await pgMod.query('DELETE FROM sms_messages WHERE owner_user_id = $1 AND created_at < $2', [owner, cutoff]).catch(() => {});
+        await pgMod.query('DELETE FROM sms_outbox WHERE owner_user_id = $1 AND created_at < $2', [owner, cutoff]).catch(() => {});
+      }
+    } catch (e) {}
+  }
+  return totalDeleted;
+}
+
 module.exports = {
   db,
   initSchema,
@@ -1029,5 +1133,9 @@ module.exports = {
   getDailySimSentCount,
   getDailySimCounters,
   getOutgoingSmsList,
-  getOutgoingSmsListAsync
+  getOutgoingSmsListAsync,
+  getUserSmsSettings,
+  getUserSmsSettingsAsync,
+  setUserSmsSettings,
+  cleanupPerUserData
 };

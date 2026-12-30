@@ -30,6 +30,7 @@ import SmsInboxPage from '../pages/sms/SmsInboxPage'
 import SmsWebhookPage from '../pages/sms/SmsWebhookPage'
 import SmsReportsPage from '../pages/sms/SmsReportsPage'
 import SmsApiDocsPage from '../pages/sms/SmsApiDocsPage'
+import SmsSettingsPage from '../pages/sms/SmsSettingsPage'
 
 // Voice Call Gateway Pages
 import VoiceDashboardPage from '../pages/voice/VoiceDashboardPage'
@@ -149,6 +150,7 @@ export default function AppRoutes() {
         <Route path="sms/webhook" element={<SmsWebhookPage />} />
         <Route path="sms/reports" element={<SmsReportsPage />} />
         <Route path="sms/api-docs" element={<SmsApiDocsPage />} />
+        <Route path="sms/settings" element={<SmsSettingsPage />} />
         <Route path="sms/api" element={<Navigate to="/sms/api-docs" replace />} />
         <Route path="sms-api" element={<Navigate to="/sms/api-docs" replace />} />
 

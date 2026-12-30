@@ -522,6 +522,13 @@ async function initTables(pool) {
     `CREATE INDEX IF NOT EXISTS idx_sms_outbox_owner ON sms_outbox("owner_user_id");`,
     `CREATE INDEX IF NOT EXISTS idx_sms_outbox_sim_date ON sms_outbox("device_id", "sim_slot", "sent_date_ist");`,
 
+    // 17c. sms_user_settings (Per-user SMS data retention settings; 0 = unlimited)
+    `CREATE TABLE IF NOT EXISTS sms_user_settings (
+      owner_user_id VARCHAR(100) PRIMARY KEY,
+      retention_days INT DEFAULT 0,
+      updated_at BIGINT
+    );`,
+
     // Legacy contacts safe assignment to ADMIN to prevent cross-tenant hijacking
     `UPDATE contacts SET "ownerUserId" = 'ADMIN' WHERE "ownerUserId" IS NULL;`,
 
